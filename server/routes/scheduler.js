@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const { spawn } = require('child_process');
-const path = require('path');
 const { buildSchedulerInput } = require('../services/schedulerService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
+const solverQueue = require('../services/solverQueue');
+const { getPythonExecutable, getSchedulerScriptPath } = require('../config/python');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
 const { protect, authorize } = require('../middleware/authMiddleware');
@@ -15,52 +16,40 @@ const {
   rejectTimetableSchema,
 } = require('../utils/schemas');
 
-const PYTHON_EXECUTABLE = process.platform === 'win32' 
-  ? path.join(__dirname, '../../scheduler/venv/Scripts/python.exe') 
-  : path.join(__dirname, '../../scheduler/venv/bin/python');
-
 const { validateTimetableHardened, timeToMinutes } = require('../services/timetableValidator');
 
 function validateTimetable(timetableJson, schedulerInput) {
   validateTimetableHardened(timetableJson, schedulerInput);
 }
 
-router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
-  try {
-    const academicContext = req.body;
-    
-    // Validate context
-    if (!academicContext || !academicContext.semesterId || !Array.isArray(academicContext.divisionIds) || academicContext.divisionIds.length === 0) {
-      return res.status(400).json({
-        success: false,
-        status: 'ERROR',
-        message: 'Invalid academic context',
-        error: {
-          code: 'INVALID_ACADEMIC_CONTEXT',
-          message: 'Missing semesterId or divisionIds',
-        },
-        diagnostics: [{ code: 'INVALID_ACADEMIC_CONTEXT', message: 'Missing semesterId or divisionIds' }],
-      });
-    }
+async function executeSolverAndPersist(academicContext, userId, job = null) {
+  const schedulerInput = await buildSchedulerInput(academicContext);
+  if (schedulerInput.sessions.length === 0) {
+    const err = new Error('No sessions to schedule');
+    err.statusCode = 400;
+    err.diagnostics = [];
+    throw err;
+  }
 
-    const schedulerInput = await buildSchedulerInput(academicContext);
-    
-    if (schedulerInput.sessions.length === 0) {
-      return res.status(400).json({ status: 'ERROR', message: 'No sessions to schedule', diagnostics: [] });
-    }
+  if (job) job.progress = 40;
 
-    const inputString = JSON.stringify(schedulerInput);
-    const scriptPath = path.join(__dirname, '../../scheduler/main.py');
-    const pythonProcess = spawn(PYTHON_EXECUTABLE, [scriptPath]);
-    
+  const pythonExe = getPythonExecutable();
+  const scriptPath = getSchedulerScriptPath();
+  const inputString = JSON.stringify(schedulerInput);
+
+  const result = await new Promise((resolve, reject) => {
+    const pythonProcess = spawn(pythonExe, [scriptPath]);
+    if (job) job.childProcess = pythonProcess;
+    solverQueue.registerChild(pythonProcess);
+
     let stdoutData = '';
     let stderrData = '';
-
     let isTimeout = false;
+
     const timeout = setTimeout(() => {
       isTimeout = true;
-      pythonProcess.kill();
-    }, 120000); // 2 minutes
+      pythonProcess.kill('SIGTERM');
+    }, 120000);
 
     pythonProcess.stdout.on('data', (data) => { stdoutData += data.toString(); });
     pythonProcess.stderr.on('data', (data) => { stderrData += data.toString(); });
@@ -70,97 +59,187 @@ router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), a
 
     pythonProcess.on('error', (err) => {
       clearTimeout(timeout);
-      console.error('Failed to start Python process:', err);
-      if (!res.headersSent) {
-        res.status(500).json({ status: 'ERROR', message: 'Solver process failed to start', diagnostics: [{ code: 'SCHEDULER_PROCESS_ERROR', message: err.message }] });
-      }
+      const e = new Error('Solver process failed to start');
+      e.statusCode = 500;
+      e.diagnostics = [{ code: 'SCHEDULER_PROCESS_ERROR', message: err.message }];
+      reject(e);
     });
 
-    pythonProcess.on('close', async (code) => {
+    pythonProcess.on('close', (code) => {
       clearTimeout(timeout);
-      
+      if (job && job.cancelRequested) {
+        const e = new Error('Cancelled by user');
+        e.statusCode = 499;
+        return reject(e);
+      }
       if (isTimeout) {
-        return res.status(504).json({ status: 'ERROR', message: 'Solver timed out', diagnostics: [{ code: 'SCHEDULER_TIMEOUT', message: 'Solver exceeded 2-minute time limit.' }] });
+        const e = new Error('Solver timed out');
+        e.statusCode = 504;
+        e.diagnostics = [{ code: 'SCHEDULER_TIMEOUT', message: 'Solver exceeded 2-minute time limit.' }];
+        return reject(e);
       }
-
       if (code !== 0 && !stdoutData.trim()) {
-        console.error('Python Error:', stderrData);
-        return res.status(500).json({ status: 'ERROR', message: 'Solver failed', diagnostics: [{ code: 'SCHEDULER_RUNTIME_ERROR', message: stderrData }] });
+        const e = new Error('Solver failed');
+        e.statusCode = 500;
+        e.diagnostics = [{ code: 'SCHEDULER_RUNTIME_ERROR', message: stderrData }];
+        return reject(e);
       }
-      
       try {
-        const result = JSON.parse(stdoutData);
-        
-        try {
-          // Independent Backend Validation
-          validateTimetable(result, schedulerInput);
-        } catch (valErr) {
-           return res.status(500).json({
-             status: 'ERROR', 
-             timetable: [],
-             diagnostics: [{ code: 'VALIDATION_FAILED', message: valErr.message }]
-           });
-        }
-
-        // Wire constraintConflictAnalyzer into response diagnostics
-        const conflictAnalysis = constraintConflictAnalyzer.analyze(
-          (schedulerInput.constraints || []).map((c) => ({ ...c, enabled: true }))
-        );
-        if (conflictAnalysis.hasConflicts) {
-          result.diagnostics = result.diagnostics || [];
-          for (const msg of conflictAnalysis.conflicts) {
-            result.diagnostics.push({ code: 'CONSTRAINT_CONFLICT', message: msg });
-          }
-        }
-
-        // Persistence if feasible
-        if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') {
-          const timetable = new Timetable({
-            status: result.status,
-            academicContext: {
-              academicYearId: academicContext.academicYearId,
-              semesterId: academicContext.semesterId,
-              departmentId: academicContext.departmentId,
-              divisionIds: academicContext.divisionIds || []
-            },
-            entries: result.timetable,
-            qualityScore: result.statistics?.objectiveValue,
-            solverStatistics: result.statistics,
-            diagnostics: result.diagnostics || [],
-            configurationSnapshot: schedulerInput.configuration,
-            constraintSnapshot: schedulerInput.constraints || [],
-            generationMetadata: {
-              solverVersion: 'OR-Tools CP-SAT 9.10',
-              ...(schedulerInput.configurationVersion ? { configurationVersion: schedulerInput.configurationVersion } : {}),
-              generationTimestamp: new Date(),
-            },
-            createdBy: req.user ? req.user._id : undefined,
-          });
-          await timetable.save();
-          result.timetableId = timetable._id;
-          result.version = timetable.version;
-
-          await TimetableAuditLog.create({
-            timetableId: timetable._id,
-            version: timetable.version,
-            userId: req.user._id,
-            action: 'GENERATED',
-            oldStatus: null,
-            newStatus: result.status
-          });
-        }
-
-        res.json(result);
+        resolve(JSON.parse(stdoutData));
       } catch (parseError) {
-        console.error('Error parsing Python output:', parseError);
-        res.status(500).json({ status: 'ERROR', message: 'Validation/Parse error', diagnostics: [{ code: 'SCHEDULER_RUNTIME_ERROR', message: parseError.message }] });
+        const e = new Error('Validation/Parse error');
+        e.statusCode = 500;
+        e.diagnostics = [{ code: 'SCHEDULER_RUNTIME_ERROR', message: parseError.message }];
+        reject(e);
       }
     });
+  });
 
-  } catch (error) {
-    console.error('Error in /generate:', error);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to build scheduler input', diagnostics: [{ code: 'SCHEDULER_RUNTIME_ERROR', message: error.message }] });
+  if (job) job.progress = 80;
+
+  try {
+    validateTimetable(result, schedulerInput);
+  } catch (valErr) {
+    const e = new Error(valErr.message);
+    e.statusCode = 500;
+    e.diagnostics = [{ code: 'VALIDATION_FAILED', message: valErr.message }];
+    throw e;
   }
+
+  const conflictAnalysis = constraintConflictAnalyzer.analyze(
+    (schedulerInput.constraints || []).map((c) => ({ ...c, enabled: true }))
+  );
+  if (conflictAnalysis.hasConflicts) {
+    result.diagnostics = result.diagnostics || [];
+    for (const msg of conflictAnalysis.conflicts) {
+      result.diagnostics.push({ code: 'CONSTRAINT_CONFLICT', message: msg });
+    }
+  }
+
+  if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') {
+    const timetable = new Timetable({
+      status: result.status,
+      academicContext: {
+        academicYearId: academicContext.academicYearId,
+        semesterId: academicContext.semesterId,
+        departmentId: academicContext.departmentId,
+        divisionIds: academicContext.divisionIds || [],
+      },
+      entries: result.timetable,
+      qualityScore: result.statistics?.objectiveValue,
+      solverStatistics: result.statistics,
+      diagnostics: result.diagnostics || [],
+      configurationSnapshot: schedulerInput.configuration,
+      constraintSnapshot: schedulerInput.constraints || [],
+      generationMetadata: {
+        solverVersion: 'OR-Tools CP-SAT 9.10',
+        ...(schedulerInput.configurationVersion ? { configurationVersion: schedulerInput.configurationVersion } : {}),
+        generationTimestamp: new Date(),
+      },
+      createdBy: userId || undefined,
+    });
+    await timetable.save();
+    result.timetableId = timetable._id;
+    result.version = timetable.version;
+
+    await TimetableAuditLog.create({
+      timetableId: timetable._id,
+      version: timetable.version,
+      userId: userId || null,
+      action: 'GENERATED',
+      oldStatus: null,
+      newStatus: result.status,
+    });
+  }
+
+  return result;
+}
+
+function validateGenerateBody(academicContext, res) {
+  if (!academicContext || !academicContext.semesterId || !Array.isArray(academicContext.divisionIds) || academicContext.divisionIds.length === 0) {
+    res.status(400).json({
+      success: false,
+      status: 'ERROR',
+      message: 'Invalid academic context',
+      error: {
+        code: 'INVALID_ACADEMIC_CONTEXT',
+        message: 'Missing semesterId or divisionIds',
+      },
+      diagnostics: [{ code: 'INVALID_ACADEMIC_CONTEXT', message: 'Missing semesterId or divisionIds' }],
+    });
+    return false;
+  }
+  return true;
+}
+
+router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+  const academicContext = req.body;
+  if (!validateGenerateBody(academicContext, res)) return;
+
+  try {
+    const result = await solverQueue.runQueued((job) =>
+      executeSolverAndPersist(academicContext, req.user?._id, job)
+    );
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      status: 'ERROR',
+      message: err.message,
+      diagnostics: err.diagnostics || [{ code: 'SCHEDULER_RUNTIME_ERROR', message: err.message }],
+    });
+  }
+});
+
+// Async job endpoints for non-blocking generation with progress & cancellation
+router.post('/jobs', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+  const academicContext = req.body;
+  if (!validateGenerateBody(academicContext, res)) return;
+
+  try {
+    const job = solverQueue.enqueueJob(
+      (j) => executeSolverAndPersist(academicContext, req.user?._id, j),
+      req.user?._id
+    );
+    return res.status(202).json({
+      jobId: job.id,
+      status: job.status,
+      progress: job.progress,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 503).json({
+      success: false,
+      error: { code: 'SOLVER_QUEUE_FULL', message: err.message },
+    });
+  }
+});
+
+router.get('/jobs/:id', protect, (req, res) => {
+  const job = solverQueue.getJob(req.params.id);
+  if (!job) {
+    return res.status(404).json({
+      success: false,
+      error: { code: 'JOB_NOT_FOUND', message: 'Solver job not found' },
+    });
+  }
+  return res.json({
+    jobId: job.id,
+    status: job.status,
+    progress: job.progress,
+    result: job.result,
+    error: job.error,
+    diagnostics: job.diagnostics,
+  });
+});
+
+router.post('/jobs/:id/cancel', protect, authorize('ADMIN', 'HOD'), (req, res) => {
+  const job = solverQueue.cancelJob(req.params.id);
+  if (!job) {
+    return res.status(404).json({
+      success: false,
+      error: { code: 'JOB_NOT_FOUND', message: 'Solver job not found' },
+    });
+  }
+  return res.json({ jobId: job.id, status: job.status });
 });
 
 router.get('/timetables', protect, async (req, res) => {

@@ -10,8 +10,81 @@ const triggerDownload = (blob, filename) => {
 };
 
 export const schedulerApi = {
-  generateTimetable: (academicContext, options = {}) =>
-    api.post('/scheduler/generate', academicContext, { timeoutMs: 130000, ...options }),
+  generateTimetable: async (academicContext, { onProgress, signal, pollIntervalMs = 800, ...options } = {}) => {
+    let startResp;
+    try {
+      startResp = await api.post('/scheduler/jobs', academicContext, { signal, ...options });
+    } catch (err) {
+      if (err?.status === 404) {
+        return api.post('/scheduler/generate', academicContext, { timeoutMs: 130000, signal, ...options });
+      }
+      throw err;
+    }
+
+    const jobId = startResp?.jobId;
+    if (!jobId) {
+      return startResp;
+    }
+
+    onProgress?.(startResp);
+
+    const cancelOnAbort = () => {
+      api.post(`/scheduler/jobs/${jobId}/cancel`, {}).catch(() => {});
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        cancelOnAbort();
+        const abortErr = new Error('Generation cancelled');
+        abortErr.code = 'CANCELLED';
+        throw abortErr;
+      }
+      signal.addEventListener('abort', cancelOnAbort, { once: true });
+    }
+
+    try {
+      while (true) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, pollIntervalMs);
+          if (signal) {
+            signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timer);
+                const abortErr = new Error('Generation cancelled');
+                abortErr.code = 'CANCELLED';
+                reject(abortErr);
+              },
+              { once: true }
+            );
+          }
+        });
+
+        const job = await api.get(`/scheduler/jobs/${jobId}`, { signal });
+        onProgress?.(job);
+
+        if (job.status === 'COMPLETED') {
+          return job.result;
+        }
+        if (job.status === 'CANCELLED') {
+          const abortErr = new Error('Generation cancelled');
+          abortErr.code = 'CANCELLED';
+          throw abortErr;
+        }
+        if (job.status === 'FAILED') {
+          const failErr = new Error(job.error || 'Timetable generation failed');
+          failErr.code = job.code || 'GENERATION_FAILED';
+          failErr.diagnostics = job.diagnostics;
+          failErr.details = job.details;
+          throw failErr;
+        }
+      }
+    } finally {
+      if (signal) {
+        signal.removeEventListener('abort', cancelOnAbort);
+      }
+    }
+  },
 
   getTimetables: (params = {}) => {
     const qs = new URLSearchParams(

@@ -1,0 +1,16 @@
+**/node_modules
+**/.git
+.env
+.env.local
+scheduler/venv
+scheduler/.pytest_cache
+**/__pycache__
+**/*.pyc
+.pytest_cache
+client/dist
+client/build
+coverage
+*.log
+server/logs
+service-account.json
+credentials.json

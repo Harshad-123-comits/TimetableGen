@@ -10,6 +10,7 @@ const requestIdMiddleware = require('./middleware/requestIdMiddleware');
 const { sanitizeMiddleware } = require('./middleware/sanitizeMiddleware');
 const { globalLimiter, authLimiter } = require('./middleware/rateLimitMiddleware');
 const { errorHandler, notFoundHandler } = require('./middleware/errorMiddleware');
+const solverQueue = require('./services/solverQueue');
 
 // Load env vars (adjust path if needed)
 dotenv.config({ path: '../.env' });
@@ -104,6 +105,7 @@ if (process.env.NODE_ENV !== 'test') {
 // Graceful shutdown
 const shutdown = async () => {
   logger.info('SIGTERM/SIGINT received, shutting down gracefully');
+  solverQueue.killAllChildren();
   if (server) {
     server.close(async () => {
       logger.info('HTTP server closed');

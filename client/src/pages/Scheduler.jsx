@@ -31,7 +31,9 @@ const Scheduler = () => {
   const [extraDivisions, setExtraDivisions] = useState([]);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generateProgress, setGenerateProgress] = useState(null);
   const [isMoving, setIsMoving] = useState(false);
+  const generateAbortRef = React.useRef(null);
   const [result, setResult] = useState(null);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -135,7 +137,12 @@ const Scheduler = () => {
       return;
     }
 
+    generateAbortRef.current?.abort();
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+
     setIsGenerating(true);
+    setGenerateProgress({ status: 'QUEUED', progress: 0 });
     setResult(null);
     setError(null);
     setConflictStale(false);
@@ -146,14 +153,29 @@ const Scheduler = () => {
     };
 
     try {
-      const data = await schedulerApi.generateTimetable(context);
+      const data = await schedulerApi.generateTimetable(context, {
+        signal: controller.signal,
+        onProgress: (job) => setGenerateProgress(job),
+      });
       setResult(normalizeTimetableResponse(data));
       setViewEntityId('');
     } catch (err) {
-      setError(err);
+      if (err?.code === 'CANCELLED' || err?.name === 'AbortError') {
+        toast.info('Generation cancelled');
+      } else {
+        setError(err);
+      }
     } finally {
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+      }
       setIsGenerating(false);
+      setGenerateProgress(null);
     }
+  };
+
+  const handleCancelGenerate = () => {
+    generateAbortRef.current?.abort();
   };
 
   const executeMove = async (sessionId, targetDay, targetStartPeriodId) => {
@@ -480,15 +502,28 @@ const Scheduler = () => {
               </div>
             )}
           </div>
-          <div>
+          <div className="flex items-center gap-2">
             <button
               onClick={handleGenerate}
               disabled={isGenerating || isMoving}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium px-6 py-2 rounded transition-colors flex items-center"
             >
               {isGenerating ? <Clock className="animate-spin mr-2" /> : <Play className="mr-2 w-4 h-4" />}
-              {isGenerating ? 'Generating...' : 'Generate Timetable'}
+              {isGenerating
+                ? generateProgress?.progress > 0
+                  ? `Generating... (${generateProgress.progress}%)`
+                  : 'Generating...'
+                : 'Generate Timetable'}
             </button>
+            {isGenerating && (
+              <button
+                type="button"
+                onClick={handleCancelGenerate}
+                className="bg-slate-700 hover:bg-red-600 text-slate-200 hover:text-white font-medium px-3 py-2 rounded transition-colors text-sm"
+              >
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       )}

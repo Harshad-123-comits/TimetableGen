@@ -1,21 +1,32 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const { checkSolverHealth } = require('../config/python');
+const solverQueue = require('../services/solverQueue');
+const logger = require('../utils/logger');
 
 router.get('/', async (req, res) => {
   const dbStatus = mongoose.connection.readyState === 1 ? 'connected' : 'disconnected';
-  
-  if (dbStatus !== 'connected') {
+  const solver = await checkSolverHealth();
+  const queue = solverQueue.getStats();
+  const log = req.log || logger;
+
+  if (dbStatus !== 'connected' || !solver.available) {
+    log.warn({ dbStatus, solver }, 'Health check degraded');
     return res.status(503).json({
       status: 'error',
-      database: dbStatus
+      database: dbStatus,
+      solver: solver.available ? 'available' : 'unavailable',
+      solverReason: solver.reason,
+      queue,
     });
   }
 
-  res.json({
+  return res.json({
     status: 'ok',
     database: dbStatus,
-    scheduler: 'available' // Assumes scheduler service exists/is reachable, could be enhanced
+    solver: 'available',
+    queue,
   });
 });
 
