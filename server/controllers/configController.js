@@ -44,7 +44,7 @@ exports.getCollegeConfig = async (_req, res) => {
 
 exports.updateCollegeConfig = async (req, res) => {
   try {
-    const { name, workingDays, collegeStartTime, collegeEndTime, periods, breaks } = req.body;
+    const { name, workingDays, collegeStartTime, collegeEndTime, periods, breaks, daySchedules } = req.body;
 
     try {
       validateTimetableConfig(collegeStartTime, collegeEndTime, periods || [], breaks || []);
@@ -64,6 +64,7 @@ exports.updateCollegeConfig = async (req, res) => {
       config.collegeEndTime = collegeEndTime;
       config.periods = stabilizedPeriods;
       config.breaks = stabilizedBreaks;
+      if (daySchedules !== undefined) config.daySchedules = daySchedules;
       await config.save();
     } else {
       config = await CollegeConfig.create({
@@ -73,6 +74,7 @@ exports.updateCollegeConfig = async (req, res) => {
         collegeEndTime,
         periods: stabilizedPeriods,
         breaks: stabilizedBreaks,
+        daySchedules: daySchedules || [],
       });
     }
 

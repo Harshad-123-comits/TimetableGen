@@ -100,7 +100,7 @@ const AcademicHierarchy = () => {
     setModalConfig({ type, parent, editingNode });
     setFormData(
       editingNode
-        ? { name: editingNode.name || '', code: editingNode.code || '' }
+        ? { name: editingNode.name || '', code: editingNode.code || '', year: editingNode.year || '' }
         : {}
     );
     setIsModalOpen(true);
@@ -177,7 +177,7 @@ const AcademicHierarchy = () => {
       } else if (type === 'Division') {
         if (!payload.name?.trim()) return toast.error('Name is required');
         if (editId) {
-          await academicApi.updateDivision(editId, { name: payload.name });
+          await academicApi.updateDivision(editId, { name: payload.name, year: payload.year || undefined });
           toast.success('Division updated!');
         } else {
           await academicApi.createDivision({
@@ -213,7 +213,7 @@ const AcademicHierarchy = () => {
             {node.type}
           </span>
           <span className="text-gray-200 font-medium">
-            {node.name} {node.code ? `(${node.code})` : ''}
+            {node.name} {node.code ? `(${node.code})` : ''} {node.year ? `· ${node.year}` : ''}
           </span>
         </div>
         <div className="flex items-center space-x-2 text-xs">
@@ -345,6 +345,22 @@ const AcademicHierarchy = () => {
               required
             />
           </div>
+
+          {modalConfig.type === 'Division' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-300 mb-1">
+                Study Year (Optional)
+              </label>
+              <input
+                type="text"
+                name="year"
+                value={formData.year || ''}
+                onChange={handleInputChange}
+                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-blue-500"
+                placeholder="e.g. 3rd Year"
+              />
+            </div>
+          )}
 
           {modalConfig.type === 'Department' && (
             <div>

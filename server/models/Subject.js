@@ -6,6 +6,7 @@ const SubjectSchema = new mongoose.Schema({
   departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
   semesterId: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester', required: true },
   divisionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Division', required: true },
+  year: { type: String, trim: true }, // e.g., '1st Year', '3rd Year'
   
   // Optional, if this subject is specifically for one batch (e.g., Lab Batch A1)
   batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch' },
@@ -15,6 +16,14 @@ const SubjectSchema = new mongoose.Schema({
     enum: ['THEORY', 'PRACTICAL', 'TUTORIAL', 'SEMINAR', 'PROJECT', 'ACTIVITY'], 
     required: true 
   },
+
+  // Elective & shared/cross-department options
+  isElective: { type: Boolean, default: false },
+  electiveGroup: { type: String, trim: true },
+  isShared: { type: Boolean, default: false },
+  sharedDivisionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Division' }],
+  allowCrossDepartmentFaculty: { type: Boolean, default: false },
+  allowCrossDepartmentResources: { type: Boolean, default: false },
   
   // Workload configuration
   requiredPeriodsPerWeek: { type: Number, required: true }, // e.g., 4 periods total
@@ -59,6 +68,12 @@ const TeachingSessionSchema = new mongoose.Schema({
   preferredResourceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Resource' },
   minimumWorkstations: { type: Number },
   requiredSimultaneousBatches: { type: Number, default: 1 },
+  isElective: { type: Boolean, default: false },
+  electiveGroup: { type: String, trim: true },
+  isShared: { type: Boolean, default: false },
+  sharedDivisionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Division' }],
+  allowCrossDepartmentFaculty: { type: Boolean, default: false },
+  allowCrossDepartmentResources: { type: Boolean, default: false },
   
   eligibleFacultyIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Faculty' }]
 }, { timestamps: true });

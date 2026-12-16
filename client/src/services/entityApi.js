@@ -4,6 +4,10 @@ export const dashboardApi = {
   getSummary: () => api.get('/dashboard/summary'),
 };
 
+export const setupApi = {
+  getStatus: () => api.get('/setup/status'),
+};
+
 export const academicApi = {
   getYears: () => api.get('/academic/years'),
   createYear: (data) => api.post('/academic/years', data),

@@ -22,6 +22,12 @@ const BreakSchema = new mongoose.Schema({
   type: { type: String, default: 'LUNCH' },
 });
 
+const DayScheduleSchema = new mongoose.Schema({
+  day: { type: String, required: true },
+  endTime: { type: String },
+  enabledPeriodIds: [{ type: String }],
+}, { _id: false });
+
 const CollegeConfigSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
@@ -30,6 +36,7 @@ const CollegeConfigSchema = new mongoose.Schema(
     collegeEndTime: { type: String, required: true },
     periods: [PeriodSchema],
     breaks: [BreakSchema],
+    daySchedules: [DayScheduleSchema],
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

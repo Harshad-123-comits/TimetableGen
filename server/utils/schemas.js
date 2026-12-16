@@ -118,6 +118,12 @@ const breakSchema = z.object({
   type: z.string().optional(),
 });
 
+const dayScheduleSchema = z.object({
+  day: z.string().min(1),
+  endTime: z.string().optional(),
+  enabledPeriodIds: z.array(z.string()).default([]),
+});
+
 const configUpdateSchema = {
   body: z.object({
     name: z.string().trim().min(1, 'College name is required').max(150),
@@ -126,6 +132,7 @@ const configUpdateSchema = {
     collegeEndTime: timeHHMM,
     periods: z.array(periodSchema).optional().default([]),
     breaks: z.array(breakSchema).optional().default([]),
+    daySchedules: z.array(dayScheduleSchema).optional().default([]),
   }),
 };
 
@@ -190,10 +197,12 @@ const subjectCreateSchema = {
     departmentId: objectIdString,
     semesterId: objectIdString,
     divisionId: objectIdString,
+    year: z.string().trim().max(50).optional(),
     batchId: optionalObjectId,
     type: z.enum(['THEORY', 'PRACTICAL', 'TUTORIAL', 'SEMINAR', 'PROJECT', 'ACTIVITY']),
     requiredPeriodsPerWeek: z.number().int().min(1).max(50),
     periodsPerSession: z.number().int().min(1).max(12).optional().default(1),
+    labBlockLength: z.number().int().min(1).max(12).optional(),
     minSessionsPerWeek: z.number().int().min(0).optional(),
     maxSessionsPerDay: z.number().int().min(1).max(12).optional(),
     requiredResourceTypeId: optionalObjectId,
@@ -203,6 +212,12 @@ const subjectCreateSchema = {
     preferredResourceId: optionalObjectId,
     minimumWorkstations: z.number().int().min(0).optional(),
     requiredSimultaneousBatches: z.number().int().min(1).optional(),
+    isElective: z.boolean().optional(),
+    electiveGroup: z.string().trim().max(100).optional(),
+    isShared: z.boolean().optional(),
+    sharedDivisionIds: z.array(objectIdString).optional(),
+    allowCrossDepartmentFaculty: z.boolean().optional(),
+    allowCrossDepartmentResources: z.boolean().optional(),
     preferredDays: z.array(z.string()).optional(),
     preferredPeriods: z.array(z.string()).optional(),
     eligibleFacultyIds: z.array(objectIdString).optional(),

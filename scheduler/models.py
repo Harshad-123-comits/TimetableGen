@@ -16,10 +16,16 @@ class BreakInfo(BaseModel):
     startTime: str
     endTime: str
 
+class DaySchedule(BaseModel):
+    day: str
+    endTime: Optional[str] = None
+    enabledPeriodIds: List[str] = Field(default_factory=list)
+
 class Configuration(BaseModel):
     days: List[str]
     periods: List[Period]
     breaks: List[BreakInfo] = Field(default_factory=list)
+    daySchedules: List[DaySchedule] = Field(default_factory=list)
 
 class FacultyAvailability(BaseModel):
     day: str

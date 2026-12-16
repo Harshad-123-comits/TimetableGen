@@ -39,6 +39,11 @@ async function buildSchedulerInput(academicContext, options = {}) {
         startTime: b.startTime,
         endTime: b.endTime,
       })),
+      daySchedules: (configDoc.daySchedules || []).map((ds) => ({
+        day: ds.day,
+        endTime: ds.endTime,
+        enabledPeriodIds: ds.enabledPeriodIds || [],
+      })),
     };
   }
 

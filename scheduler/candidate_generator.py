@@ -59,6 +59,12 @@ def generate_candidates(data: SchedulerInput, logger: DiagnosticLogger) -> List[
                     key = (occ.resourceId, occ.day, pid)
                     fixed_resource_batch_counts[key] = fixed_resource_batch_counts.get(key, 0) + 1
 
+    # Pre-index per-day enabled period overrides (e.g., short Saturday)
+    day_allowed_periods: Dict[str, Set[str]] = {}
+    for ds in getattr(data.configuration, "daySchedules", []) or []:
+        if ds.enabledPeriodIds:
+            day_allowed_periods[ds.day] = set(ds.enabledPeriodIds)
+
     # Pre-index valid consecutive blocks by duration
     durations_needed = {s.durationPeriods for s in data.sessions}
     blocks_by_duration: Dict[int, List[Tuple[int, Period, Tuple[str, ...]]]] = {}
@@ -161,7 +167,10 @@ def generate_candidates(data: SchedulerInput, logger: DiagnosticLogger) -> List[
         is_batch_session = session.batchId is not None
 
         for day in data.configuration.days:
+            day_enabled = day_allowed_periods.get(day)
             for _start_idx, start_period, period_ids in blocks:
+                if day_enabled is not None and not all(pid in day_enabled for pid in period_ids):
+                    continue
                 # Filter faculty valid for (day, period_ids)
                 day_faculty = []
                 for f in valid_faculty:
