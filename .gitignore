@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.local
+.DS_Store
+dist/
+build/
+coverage/
+uploads/
+*.log
+service-account.json
+credentials.json
+scheduler/venv/
+scheduler/__pycache__/
