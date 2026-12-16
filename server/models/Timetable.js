@@ -9,7 +9,8 @@ const TimetableEntrySchema = new mongoose.Schema({
   batchIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Batch' }], // If practical/lab
   day: { type: String, required: true },
   startPeriodId: { type: String, required: true },
-  periodIds: [{ type: String, required: true }] // All occupied periods for this session
+  periodIds: [{ type: String, required: true }], // All occupied periods for this session
+  locked: { type: Boolean, default: false }
 }, { _id: false });
 
 const TimetableSchema = new mongoose.Schema({

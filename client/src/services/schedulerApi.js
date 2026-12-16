@@ -10,6 +10,13 @@ const triggerDownload = (blob, filename) => {
 };
 
 export const schedulerApi = {
+  startJob: (academicContext, options = {}) => api.post('/scheduler/jobs', academicContext, options),
+  getJob: (jobId, options = {}) => api.get(`/scheduler/jobs/${jobId}`, options),
+  cancelJob: (jobId) => api.post(`/scheduler/jobs/${jobId}/cancel`, {}),
+
+  precheck: (academicContext) => api.post('/scheduler/precheck', academicContext),
+  getContextSummary: (academicContext) => api.post('/scheduler/context-summary', academicContext),
+
   generateTimetable: async (academicContext, { onProgress, signal, pollIntervalMs = 800, ...options } = {}) => {
     let startResp;
     try {
@@ -98,6 +105,18 @@ export const schedulerApi = {
   validateMove: (data, options = {}) => api.post('/scheduler/validate-move', data, options),
 
   moveTimetable: (id, data) => api.put(`/scheduler/timetables/${id}/move`, data),
+
+  lockSession: (id, sessionId, locked, expectedVersion) =>
+    api.patch(`/scheduler/timetables/${id}/lock`, { sessionId, locked, expectedVersion }),
+
+  resolveUnlocked: (id, expectedVersion) =>
+    api.post(`/scheduler/timetables/${id}/resolve-unlocked`, { expectedVersion }),
+
+  aiEditPreview: (id, naturalLanguage) =>
+    api.post(`/scheduler/timetables/${id}/ai-edit-preview`, { naturalLanguage }),
+
+  aiEditApply: (id, payload) =>
+    api.post(`/scheduler/timetables/${id}/ai-edit-apply`, payload),
 
   createDraft: (id) => api.post(`/scheduler/timetables/${id}/create-draft`, {}),
 

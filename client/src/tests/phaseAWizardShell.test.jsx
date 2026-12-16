@@ -46,6 +46,17 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
           { _id: 'div1', name: 'Division A', year: '3rd Year', departmentId: 'd1', semesterId: 's1' },
           { _id: 'div2', name: 'Division B', year: '3rd Year', departmentId: 'd1', semesterId: 's1' },
         ])
+      ),
+      http.post('/api/scheduler/context-summary', () =>
+        HttpResponse.json({
+          configuration: { name: 'Demo', workingDays: ['Monday'], periodCount: 4, breakCount: 1 },
+          divisions: [{ _id: 'div1', name: 'Division A', batches: [] }],
+          subjects: [],
+          sessionCount: 0,
+          faculty: [],
+          resources: [],
+          fixedTimetables: [],
+        })
       )
     );
 
@@ -78,7 +89,7 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Data Summary' })).toBeInTheDocument();
+      expect(screen.getByText('Stored Master Data Summary')).toBeInTheDocument();
     });
 
     expect(savedSession?.currentStep).toBe(2);
@@ -95,8 +106,8 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Data Summary' })).toBeInTheDocument();
-      expect(screen.getByText(/Selected divisions: 1/i)).toBeInTheDocument();
+      expect(screen.getByText('Stored Master Data Summary')).toBeInTheDocument();
+      expect(screen.getByText(/1 Division\(s\)/i)).toBeInTheDocument();
     });
   });
 

@@ -11,4 +11,6 @@ export const constraintApi = {
   parseNaturalLanguageConstraint: (naturalLanguage) =>
     api.post('/constraints/ai/parse', { naturalLanguage }),
   analyzeConstraintConflicts: () => api.post('/constraints/analyze-conflicts', {}),
+  previewConstraintImpact: (candidateConstraint) =>
+    api.post('/constraints/preview-impact', { candidateConstraint }),
 };

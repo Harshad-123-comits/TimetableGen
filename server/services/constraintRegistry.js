@@ -80,7 +80,37 @@ const registry = {
   }
 };
 
+const SOLVER_SUPPORTED_HARD = new Set([
+  'MAX_FACULTY_DAILY_HOURS',
+  'MAX_FACULTY_WEEKLY_HOURS',
+  'MAX_CONSECUTIVE_LECTURES',
+  'CONSECUTIVE_SESSION_REQUIRED',
+  'MINIMUM_FACULTY_BREAK',
+  'AVOID_GAPS',
+]);
+
+const SOLVER_SUPPORTED_SOFT = new Set([
+  'FACULTY_PREFERRED_DAY',
+  'FACULTY_PREFERRED_PERIOD',
+  'PREFERRED_RESOURCE',
+  'AVOID_LATE_PERIODS',
+  'PREFERRED_END_TIME',
+  'MAX_CONSECUTIVE_LECTURES',
+  'MAX_FACULTY_DAILY_HOURS',
+  'MINIMUM_FACULTY_BREAK',
+  'AVOID_GAPS',
+]);
+
+function isSolverSupported(code, type = 'HARD') {
+  if (!code) return false;
+  if (type === 'SOFT') return SOLVER_SUPPORTED_SOFT.has(code);
+  return SOLVER_SUPPORTED_HARD.has(code);
+}
+
 module.exports = {
   registry,
-  getConstraintDefinition: (code) => registry[code]
+  SOLVER_SUPPORTED_HARD,
+  SOLVER_SUPPORTED_SOFT,
+  isSolverSupported,
+  getConstraintDefinition: (code) => registry[code],
 };

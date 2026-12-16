@@ -1,12 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { spawn } = require('child_process');
 const { buildSchedulerInput } = require('../services/schedulerService');
+const { runSolverChildProcess } = require('../services/solverRunner');
+const { runPrecheck, getContextSummary } = require('../services/precheckService');
+const { isSolverSupported } = require('../services/constraintRegistry');
+const geminiConstraintService = require('../services/geminiConstraintService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
 const solverQueue = require('../services/solverQueue');
-const { getPythonExecutable, getSchedulerScriptPath } = require('../config/python');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const Constraint = require('../models/Constraint');
+const { Subject } = require('../models/Subject');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
@@ -33,67 +37,7 @@ async function executeSolverAndPersist(academicContext, userId, job = null) {
 
   if (job) job.progress = 40;
 
-  const pythonExe = getPythonExecutable();
-  const scriptPath = getSchedulerScriptPath();
-  const inputString = JSON.stringify(schedulerInput);
-
-  const result = await new Promise((resolve, reject) => {
-    const pythonProcess = spawn(pythonExe, [scriptPath]);
-    if (job) job.childProcess = pythonProcess;
-    solverQueue.registerChild(pythonProcess);
-
-    let stdoutData = '';
-    let stderrData = '';
-    let isTimeout = false;
-
-    const timeout = setTimeout(() => {
-      isTimeout = true;
-      pythonProcess.kill('SIGTERM');
-    }, 120000);
-
-    pythonProcess.stdout.on('data', (data) => { stdoutData += data.toString(); });
-    pythonProcess.stderr.on('data', (data) => { stderrData += data.toString(); });
-
-    pythonProcess.stdin.write(inputString);
-    pythonProcess.stdin.end();
-
-    pythonProcess.on('error', (err) => {
-      clearTimeout(timeout);
-      const e = new Error('Solver process failed to start');
-      e.statusCode = 500;
-      e.diagnostics = [{ code: 'SCHEDULER_PROCESS_ERROR', message: err.message }];
-      reject(e);
-    });
-
-    pythonProcess.on('close', (code) => {
-      clearTimeout(timeout);
-      if (job && job.cancelRequested) {
-        const e = new Error('Cancelled by user');
-        e.statusCode = 499;
-        return reject(e);
-      }
-      if (isTimeout) {
-        const e = new Error('Solver timed out');
-        e.statusCode = 504;
-        e.diagnostics = [{ code: 'SCHEDULER_TIMEOUT', message: 'Solver exceeded 2-minute time limit.' }];
-        return reject(e);
-      }
-      if (code !== 0 && !stdoutData.trim()) {
-        const e = new Error('Solver failed');
-        e.statusCode = 500;
-        e.diagnostics = [{ code: 'SCHEDULER_RUNTIME_ERROR', message: stderrData }];
-        return reject(e);
-      }
-      try {
-        resolve(JSON.parse(stdoutData));
-      } catch (parseError) {
-        const e = new Error('Validation/Parse error');
-        e.statusCode = 500;
-        e.diagnostics = [{ code: 'SCHEDULER_RUNTIME_ERROR', message: parseError.message }];
-        reject(e);
-      }
-    });
-  });
+  const result = await runSolverChildProcess(schedulerInput, job);
 
   if (job) job.progress = 80;
 
@@ -171,6 +115,24 @@ function validateGenerateBody(academicContext, res) {
   }
   return true;
 }
+
+router.post('/precheck', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const report = await runPrecheck(req.body || {});
+    return res.json(report);
+  } catch (err) {
+    return res.status(500).json({ message: 'Precheck failed', error: err.message });
+  }
+});
+
+router.post('/context-summary', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const summary = await getContextSummary(req.body || {});
+    return res.json(summary);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load context summary', error: err.message });
+  }
+});
 
 router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
   const academicContext = req.body;
@@ -480,6 +442,311 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
   }
 });
 
+router.patch('/timetables/:id/lock', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { sessionId, locked, expectedVersion } = req.body || {};
+    if (!sessionId || typeof locked !== 'boolean') {
+      return res.status(400).json({ message: 'sessionId and boolean locked are required' });
+    }
+    const timetable = await Timetable.findById(req.params.id).lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+    if (timetable.status === 'PUBLISHED') return res.status(403).json({ message: 'PUBLISHED_TIMETABLE_READ_ONLY' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
+    if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
+      return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
+    }
+
+    const entries = JSON.parse(JSON.stringify(timetable.entries || []));
+    const idx = entries.findIndex((e) => String(e.sessionId) === String(sessionId));
+    if (idx === -1) return res.status(404).json({ message: 'Session not found in timetable' });
+
+    entries[idx].locked = locked;
+    const currentVersion = timetable.version !== undefined ? timetable.version : 1;
+    const updated = await Timetable.findOneAndUpdate(
+      { _id: timetable._id, version: currentVersion },
+      { $set: { entries }, $inc: { version: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
+
+    await TimetableAuditLog.create({
+      timetableId: updated._id,
+      version: updated.version,
+      userId: req.user ? req.user._id : null,
+      action: locked ? 'LOCK_SESSION' : 'UNLOCK_SESSION',
+      oldStatus: timetable.status,
+      newStatus: updated.status,
+      sessionId,
+      details: { locked },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return res.status(500).json({ message: 'Error toggling lock', error: err.message });
+  }
+});
+
+router.post('/timetables/:id/resolve-unlocked', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { expectedVersion } = req.body || {};
+    const timetable = await Timetable.findById(req.params.id).lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+    if (timetable.status === 'PUBLISHED') return res.status(403).json({ message: 'PUBLISHED_TIMETABLE_READ_ONLY' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
+    if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
+      return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
+    }
+
+    const lockedEntries = (timetable.entries || []).filter((e) => e.locked);
+    const lockedSessionIds = new Set(lockedEntries.map((e) => String(e.sessionId)));
+
+    const lockedAssignments = lockedEntries.map((e) => ({
+      sessionId: String(e.sessionId),
+      facultyId: String(e.facultyId),
+      resourceId: String(e.resourceId),
+      day: e.day,
+      periodIds: e.periodIds || [e.startPeriodId],
+    }));
+
+    const previousAssignments = (timetable.entries || []).map((e) => ({
+      sessionId: String(e.sessionId),
+      facultyId: String(e.facultyId),
+      resourceId: String(e.resourceId),
+      day: e.day,
+      startPeriodId: e.startPeriodId,
+    }));
+
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+      lockedAssignments,
+      previousAssignments,
+      minimizeChanges: true,
+    });
+
+    const result = await solverQueue.runQueued((job) => runSolverChildProcess(schedulerInput, job));
+    if (result.status !== 'OPTIMAL' && result.status !== 'FEASIBLE') {
+      return res.status(400).json({
+        status: result.status,
+        message: 'Could not re-solve unlocked sessions with current locks',
+        diagnostics: result.diagnostics || [],
+      });
+    }
+
+    validateTimetable(result, schedulerInput);
+    const enrichedEntries = (result.timetable || []).map((entry) => ({
+      ...entry,
+      locked: lockedSessionIds.has(String(entry.sessionId)),
+    }));
+
+    const currentVersion = timetable.version !== undefined ? timetable.version : 1;
+    const updated = await Timetable.findOneAndUpdate(
+      { _id: timetable._id, version: currentVersion },
+      {
+        $set: {
+          entries: enrichedEntries,
+          qualityScore: result.statistics?.objectiveValue,
+          solverStatistics: result.statistics,
+        },
+        $inc: { version: 1 },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
+
+    await TimetableAuditLog.create({
+      timetableId: updated._id,
+      version: updated.version,
+      userId: req.user ? req.user._id : null,
+      action: 'RESOLVE_UNLOCKED',
+      oldStatus: timetable.status,
+      newStatus: updated.status,
+      details: { lockedCount: lockedEntries.length },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      message: err.message || 'Error re-solving unlocked sessions',
+      diagnostics: err.diagnostics || [],
+    });
+  }
+});
+
+router.post('/timetables/:id/ai-edit-preview', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { naturalLanguage } = req.body || {};
+    if (!naturalLanguage || !String(naturalLanguage).trim()) {
+      return res.status(400).json({ message: 'naturalLanguage request is required' });
+    }
+
+    const timetable = await Timetable.findById(req.params.id).lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+    if (timetable.status === 'PUBLISHED') return res.status(403).json({ message: 'PUBLISHED_TIMETABLE_READ_ONLY' });
+
+    const parsed = await geminiConstraintService.parseConstraint(naturalLanguage);
+    if (parsed.status !== 'PROPOSAL' || !parsed.constraint) {
+      return res.json({
+        parseResult: parsed,
+        supportedBySolver: false,
+        diff: [],
+        previewEntries: [],
+      });
+    }
+
+    const proposal = parsed.constraint;
+    const supportedBySolver = isSolverSupported(proposal.code, proposal.type || 'SOFT');
+    if (!supportedBySolver) {
+      return res.json({
+        parseResult: parsed,
+        proposal,
+        supportedBySolver: false,
+        diff: [],
+        previewEntries: [],
+        diagnostics: [{ code: 'UNSUPPORTED_CONSTRAINT', message: `Rule ${proposal.code} is not supported by solver.` }],
+      });
+    }
+
+    const lockedEntries = (timetable.entries || []).filter((e) => e.locked);
+    const lockedSessionIds = new Set(lockedEntries.map((e) => String(e.sessionId)));
+    const lockedAssignments = lockedEntries.map((e) => ({
+      sessionId: String(e.sessionId),
+      facultyId: String(e.facultyId),
+      resourceId: String(e.resourceId),
+      day: e.day,
+      periodIds: e.periodIds || [e.startPeriodId],
+    }));
+    const previousAssignments = (timetable.entries || []).map((e) => ({
+      sessionId: String(e.sessionId),
+      facultyId: String(e.facultyId),
+      resourceId: String(e.resourceId),
+      day: e.day,
+      startPeriodId: e.startPeriodId,
+    }));
+
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+      lockedAssignments,
+      previousAssignments,
+      minimizeChanges: true,
+      extraConstraints: [proposal],
+    });
+
+    const result = await solverQueue.runQueued((job) => runSolverChildProcess(schedulerInput, job));
+    if (result.status !== 'OPTIMAL' && result.status !== 'FEASIBLE') {
+      return res.json({
+        parseResult: parsed,
+        proposal,
+        supportedBySolver: true,
+        status: result.status,
+        diagnostics: result.diagnostics || [],
+        diff: [],
+        previewEntries: [],
+      });
+    }
+
+    validateTimetable(result, schedulerInput);
+    const previewEntries = (result.timetable || []).map((entry) => ({
+      ...entry,
+      locked: lockedSessionIds.has(String(entry.sessionId)),
+    }));
+
+    const subjectIds = Array.from(new Set(previewEntries.map((e) => String(e.subjectId)).filter(Boolean)));
+    const subjects = await Subject.find({ _id: { $in: subjectIds } }).select('name code').lean();
+    const subNameById = new Map(subjects.map((s) => [String(s._id), `${s.name} (${s.code})`]));
+
+    const beforeMap = new Map((timetable.entries || []).map((e) => [String(e.sessionId), e]));
+    const diff = [];
+    for (const after of previewEntries) {
+      const sid = String(after.sessionId);
+      const before = beforeMap.get(sid);
+      if (!before) continue;
+      const changed =
+        before.day !== after.day ||
+        before.startPeriodId !== after.startPeriodId ||
+        String(before.resourceId) !== String(after.resourceId);
+      if (changed) {
+        diff.push({
+          sessionId: sid,
+          subjectName: subNameById.get(String(after.subjectId)) || sid,
+          before: `${before.day} ${before.startPeriodId}`,
+          after: `${after.day} ${after.startPeriodId}`,
+        });
+      }
+    }
+
+    return res.json({
+      parseResult: parsed,
+      proposal,
+      supportedBySolver: true,
+      status: result.status,
+      diff,
+      previewEntries,
+      diagnostics: result.diagnostics || [],
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ message: err.message || 'AI edit preview failed' });
+  }
+});
+
+router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { previewEntries, expectedVersion, proposal, saveRule = false } = req.body || {};
+    if (!Array.isArray(previewEntries) || previewEntries.length === 0) {
+      return res.status(400).json({ message: 'previewEntries array is required' });
+    }
+
+    const timetable = await Timetable.findById(req.params.id).lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+    if (timetable.status === 'PUBLISHED') return res.status(403).json({ message: 'PUBLISHED_TIMETABLE_READ_ONLY' });
+    if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
+      return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
+    }
+
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
+    validateTimetableHardened({ status: timetable.status, timetable: previewEntries }, schedulerInput);
+
+    const currentVersion = timetable.version !== undefined ? timetable.version : 1;
+    const updated = await Timetable.findOneAndUpdate(
+      { _id: timetable._id, version: currentVersion },
+      { $set: { entries: previewEntries }, $inc: { version: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
+
+    if (saveRule && proposal?.code) {
+      await Constraint.create({
+        ...proposal,
+        source: 'GEMINI',
+        status: 'ACTIVE',
+        enabled: true,
+      }).catch(() => {});
+    }
+
+    await TimetableAuditLog.create({
+      timetableId: updated._id,
+      version: updated.version,
+      userId: req.user ? req.user._id : null,
+      action: 'AI_EDIT_APPLIED',
+      oldStatus: timetable.status,
+      newStatus: updated.status,
+      details: { ruleCode: proposal?.code },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return res.status(400).json({ message: err.message || 'Failed to apply AI edit' });
+  }
+});
+
 router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const source = await Timetable.findById(req.params.id);
@@ -532,7 +799,9 @@ router.post('/timetables/:id/request-approval', protect, authorize('ADMIN', 'HOD
     if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
       return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
     }
-    if (!['DRAFT', 'VALIDATED'].includes(timetable.status)) return res.status(400).json({ message: 'Invalid status transition' });
+    if (!['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED', 'REJECTED'].includes(timetable.status)) {
+      return res.status(400).json({ message: 'Invalid status transition' });
+    }
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
     const schedulerInput = await buildSchedulerInput(timetable.academicContext, {

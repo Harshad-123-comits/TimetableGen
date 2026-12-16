@@ -1,5 +1,6 @@
 const Constraint = require('../models/Constraint');
-const { registry, getConstraintDefinition } = require('../services/constraintRegistry');
+const { TeachingSession } = require('../models/Subject');
+const { registry, isSolverSupported } = require('../services/constraintRegistry');
 const constraintValidationService = require('../services/constraintValidationService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
 const geminiConstraintService = require('../services/geminiConstraintService');
@@ -94,5 +95,50 @@ exports.analyzeConflicts = async (req, res) => {
     res.json(result);
   } catch (error) {
     res.status(500).json({ message: 'Error analyzing conflicts', error: error.message });
+  }
+};
+
+exports.previewConstraintImpact = async (req, res) => {
+  try {
+    const candidate = req.body?.candidateConstraint || req.body;
+    if (!candidate || !candidate.code) {
+      return res.status(400).json({ message: 'candidateConstraint with code is required' });
+    }
+
+    const type = candidate.type || 'HARD';
+    const supportedBySolver = isSolverSupported(candidate.code, type);
+    const active = await Constraint.find({ status: 'ACTIVE', enabled: true }).lean();
+    const combined = [...active, { ...candidate, enabled: true }];
+    const conflictResult = constraintConflictAnalyzer.analyze(combined);
+
+    let affectedSessionCount = 0;
+    if (candidate.scope === 'FACULTY' && candidate.target?.facultyId) {
+      affectedSessionCount = await TeachingSession.countDocuments({
+        eligibleFacultyIds: candidate.target.facultyId,
+      });
+    } else if (candidate.scope === 'DIVISION' && candidate.target?.divisionId) {
+      affectedSessionCount = await TeachingSession.countDocuments({
+        divisionId: candidate.target.divisionId,
+      });
+    } else if (candidate.scope === 'SUBJECT' && candidate.target?.subjectId) {
+      affectedSessionCount = await TeachingSession.countDocuments({
+        subjectId: candidate.target.subjectId,
+      });
+    } else {
+      affectedSessionCount = await TeachingSession.countDocuments({});
+    }
+
+    const def = registry[candidate.code];
+    const humanSummary = `${def?.name || candidate.code} (${type}, scope: ${candidate.scope || 'COLLEGE'})`;
+
+    return res.json({
+      supportedBySolver,
+      hasConflicts: conflictResult.hasConflicts,
+      conflicts: conflictResult.conflicts,
+      affectedSessionCount,
+      humanSummary,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Error previewing constraint impact', error: error.message });
   }
 };

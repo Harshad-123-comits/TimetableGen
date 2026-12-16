@@ -118,6 +118,20 @@ class FixedOccupancyEntry(BaseModel):
     day: str
     periodIds: List[str] = Field(default_factory=list)
 
+class LockedAssignment(BaseModel):
+    sessionId: str
+    facultyId: str
+    resourceId: str
+    day: str
+    periodIds: List[str]
+
+class PreviousAssignment(BaseModel):
+    sessionId: str
+    facultyId: str
+    resourceId: str
+    day: str
+    startPeriodId: str
+
 class SchedulerInput(BaseModel):
     configuration: Configuration
     faculty: List[Faculty]
@@ -127,6 +141,9 @@ class SchedulerInput(BaseModel):
     resources: List[Resource]
     constraints: List[Constraint] = Field(default_factory=list)
     fixedOccupancy: List[FixedOccupancyEntry] = Field(default_factory=list)
+    lockedAssignments: List[LockedAssignment] = Field(default_factory=list)
+    previousAssignments: List[PreviousAssignment] = Field(default_factory=list)
+    minimizeChanges: bool = False
     timeLimitSeconds: float = 60.0
     numWorkers: int = 4
     randomSeed: Optional[int] = 42

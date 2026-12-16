@@ -9,12 +9,95 @@ class GeminiConstraintService {
     this.ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || 'test-key' });
   }
 
+  async parseLocallyFallback(naturalLanguage) {
+    const text = String(naturalLanguage || '').trim();
+    const lower = text.toLowerCase();
+
+    // Try to match a faculty name in DB if mentioned
+    const allFac = await Faculty.find({ isActive: true }).select('_id name').lean();
+    const matchedFac = allFac.find((f) => {
+      const parts = f.name.toLowerCase().split(/\s+/).filter((p) => p.length > 2);
+      return lower.includes(f.name.toLowerCase()) || parts.some((p) => lower.includes(p));
+    });
+
+    const target = matchedFac ? { facultyId: matchedFac._id } : {};
+    const scope = matchedFac ? 'FACULTY' : 'COLLEGE';
+
+    if (lower.includes('morning') || lower.includes('before noon') || lower.includes('early')) {
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'PREFERRED_END_TIME',
+          type: 'SOFT',
+          scope: matchedFac ? 'FACULTY' : 'DIVISION',
+          target,
+          parameters: { endTime: '12:00' },
+          weight: 8,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    const consecMatch = lower.match(/max(?:imum)?\s+(\d+)\s+consecutive/);
+    if (consecMatch) {
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'MAX_CONSECUTIVE_LECTURES',
+          type: 'HARD',
+          scope,
+          target,
+          parameters: { maximum: Number(consecMatch[1]) },
+          weight: 5,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    const dailyMatch = lower.match(/max(?:imum)?\s+(\d+)\s+(?:daily|per day|hours|periods)/);
+    if (dailyMatch) {
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'MAX_FACULTY_DAILY_HOURS',
+          type: 'HARD',
+          scope,
+          target,
+          parameters: { maximumPeriods: Number(dailyMatch[1]) },
+          weight: 5,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    if (lower.includes('avoid gap') || lower.includes('no gap')) {
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'AVOID_GAPS',
+          type: 'SOFT',
+          scope: 'COLLEGE',
+          target: {},
+          parameters: { maxGapsPerDay: 0 },
+          weight: 5,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    return {
+      status: 'NO_SUPPORTED_CONSTRAINT',
+      message: 'GEMINI_API_KEY is not configured and no local rule pattern matched.',
+    };
+  }
+
   /**
    * Parse natural language into structured proposal using local entity resolution.
    */
   async parseConstraint(naturalLanguage) {
-    if (!process.env.GEMINI_API_KEY) {
-      throw new Error('GEMINI_API_KEY is not configured');
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'your_gemini_api_key_here') {
+      return this.parseLocallyFallback(naturalLanguage);
     }
 
     const validCodes = Object.keys(registry);

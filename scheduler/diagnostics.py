@@ -49,7 +49,15 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
                         f"Division {div_id} requires {effective_needed} effective periods "
                         f"but only {total_slots} slots exist in the week."
                     ),
-                    details={"divisionId": div_id, "requiredPeriods": effective_needed, "availableSlots": total_slots},
+                    details={
+                        "divisionId": div_id,
+                        "requiredPeriods": effective_needed,
+                        "availableSlots": total_slots,
+                        "suggestedRelaxations": [
+                            "Allow Saturday or add more teaching periods per day",
+                            "Reduce weekly periods or split parallel practical batches",
+                        ],
+                    },
                 )
             )
 
@@ -88,7 +96,15 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
                         f"session(s) but only has {avail_count} available periods after leaves and mandatory breaks."
                     ),
                     sessionId=fac_required_sessions[fid][0],
-                    details={"facultyId": fid, "requiredPeriods": req_periods, "availablePeriods": avail_count},
+                    details={
+                        "facultyId": fid,
+                        "requiredPeriods": req_periods,
+                        "availablePeriods": avail_count,
+                        "suggestedRelaxations": [
+                            f"Expand weekly availability for {f.name}",
+                            "Assign an additional eligible faculty member to these subjects",
+                        ],
+                    },
                 )
             )
 
@@ -101,7 +117,13 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
                         f"exceeding maxHoursPerWeek ({f.maxHoursPerWeek}h)."
                     ),
                     sessionId=fac_required_sessions[fid][0],
-                    details={"facultyId": fid},
+                    details={
+                        "facultyId": fid,
+                        "suggestedRelaxations": [
+                            f"Increase maxHoursPerWeek for {f.name}",
+                            "Share subjects with another eligible faculty member",
+                        ],
+                    },
                 )
             )
 
@@ -124,7 +146,15 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
                         code="RESOURCE_BOTTLENECK",
                         message=f"Resource '{r.name}' requires {needed} periods but only has {cap_slots} batch-slots.",
                         sessionId=req_only_this[0].id,
-                        details={"resourceId": r.id, "neededPeriods": needed, "capacitySlots": cap_slots},
+                        details={
+                            "resourceId": r.id,
+                            "neededPeriods": needed,
+                            "capacitySlots": cap_slots,
+                            "suggestedRelaxations": [
+                                "Add a second compatible room or lab",
+                                "Increase maxSimultaneousBatches or allow cross-department resources",
+                            ],
+                        },
                     )
                 )
 
@@ -139,7 +169,15 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
                     + (f" (active hard constraints: {', '.join(sorted(set(active_hard)))})" if active_hard else "")
                     + "."
                 ),
-                details={"activeHardConstraints": active_hard, "sessionCount": len(data.sessions)},
+                details={
+                    "activeHardConstraints": active_hard,
+                    "sessionCount": len(data.sessions),
+                    "suggestedRelaxations": [
+                        "Allow Saturday or extra teaching periods",
+                        "Convert one or more HARD constraints to SOFT rules",
+                        "Add a second lab or expand faculty availability",
+                    ],
+                },
             )
         )
 

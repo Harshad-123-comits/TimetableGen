@@ -42,22 +42,26 @@ const WizardShell = ({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const saveTimerRef = useRef(null);
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const latestRef = useRef({ currentStep, context, stepData, sessionId });
   latestRef.current = { currentStep, context, stepData, sessionId };
 
-  const syncUrl = useCallback(
-    (nextStep, nextCtxId) => {
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.set('step', String(nextStep));
-      if (nextCtxId) {
-        nextParams.set('ctx', nextCtxId);
-      } else {
-        nextParams.delete('ctx');
-      }
-      setSearchParams(nextParams, { replace: true });
-    },
-    [searchParams, setSearchParams]
-  );
+  const syncUrl = useCallback((nextStep, nextCtxId) => {
+    setSearchParamsRef.current(
+      (prev) => {
+        const nextParams = new URLSearchParams(prev);
+        nextParams.set('step', String(nextStep));
+        if (nextCtxId) {
+          nextParams.set('ctx', nextCtxId);
+        } else {
+          nextParams.delete('ctx');
+        }
+        return nextParams;
+      },
+      { replace: true }
+    );
+  }, []);
 
   useEffect(() => {
     let active = true;

@@ -17,6 +17,7 @@ router.get('/registry', protect, constraintController.getRegistry);
 // AI
 router.post('/ai/parse', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), validate(aiParseSchema), constraintController.parseAIConstraint);
 router.post('/analyze-conflicts', protect, authorize('ADMIN', 'HOD'), constraintController.analyzeConflicts);
+router.post('/preview-impact', protect, authorize('ADMIN', 'HOD'), constraintController.previewConstraintImpact);
 
 // CRUD
 router.get('/', protect, authorize('ADMIN', 'HOD'), constraintController.getAllConstraints);

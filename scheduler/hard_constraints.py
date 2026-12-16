@@ -342,7 +342,32 @@ def apply_faculty_workload_and_breaks(model: cp_model.CpModel, var_manager: Vari
                         model.Add(sum(gap_vars) <= max_gaps)
 
 
+def apply_locked_assignments(model: cp_model.CpModel, var_manager: VariableManager, data: SchedulerInput):
+    if not getattr(data, "lockedAssignments", None):
+        return
+    by_session: Dict[str, List[Tuple[Candidate, cp_model.IntVar]]] = {}
+    for c, var in var_manager.variables.items():
+        by_session.setdefault(c.session.id, []).append((c, var))
+
+    for lock in data.lockedAssignments:
+        pairs = by_session.get(lock.sessionId, [])
+        matched = [
+            var
+            for c, var in pairs
+            if c.faculty.id == lock.facultyId
+            and c.resource.id == lock.resourceId
+            and c.day == lock.day
+            and list(c.period_ids) == list(lock.periodIds)
+        ]
+        if matched:
+            model.Add(sum(matched) == 1)
+        else:
+            # Locked assignment cannot be satisfied with current availability/constraints
+            model.AddBoolOr([])
+
+
 def apply_structural_hard_constraints(model: cp_model.CpModel, var_manager: VariableManager, data: SchedulerInput, _candidates: List[Candidate]):
     apply_exactly_once(model, var_manager, data.sessions)
+    apply_locked_assignments(model, var_manager, data)
     apply_collisions(model, var_manager, data)
     apply_faculty_workload_and_breaks(model, var_manager, data)

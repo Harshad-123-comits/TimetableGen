@@ -16,7 +16,13 @@ const TimetableAuditLogSchema = new mongoose.Schema({
       'REJECTED', 
       'PUBLISHED', 
       'ARCHIVED',
-      'IMPORT_TIMETABLE'
+      'IMPORT_TIMETABLE',
+      'LOCK_SESSION',
+      'UNLOCK_SESSION',
+      'RESOLVE_UNLOCKED',
+      'AI_EDIT_APPLIED',
+      'ROLLBACK',
+      'IMPACT_DRAFT_CREATED'
     ], 
     required: true 
   },

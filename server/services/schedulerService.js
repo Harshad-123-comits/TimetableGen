@@ -12,7 +12,14 @@ const Timetable = require('../models/Timetable');
  */
 async function buildSchedulerInput(academicContext, options = {}) {
   const { semesterId, divisionIds = [], timeLimitSeconds, numWorkers, randomSeed } = academicContext;
-  const { configurationSnapshot, excludeTimetableId } = options;
+  const {
+    configurationSnapshot,
+    excludeTimetableId,
+    lockedAssignments,
+    previousAssignments,
+    minimizeChanges,
+    extraConstraints,
+  } = options;
 
   // 1. Configuration (prefer snapshot when validating/editing existing timetable)
   let configDoc = null;
@@ -137,16 +144,30 @@ async function buildSchedulerInput(academicContext, options = {}) {
     },
   }));
 
-  const normalizedConstraints = constraints.map((c) => ({
-    id: c._id.toString(),
-    code: c.code,
-    type: c.type,
-    scope: c.scope,
-    target: c.target || {},
-    parameters: c.parameters || {},
-    priority: c.priority || 1,
-    weight: c.weight || 1,
-  }));
+  const normalizedConstraints = [
+    ...constraints.map((c) => ({
+      id: c._id.toString(),
+      code: c.code,
+      type: c.type,
+      scope: c.scope,
+      target: c.target || {},
+      parameters: c.parameters || {},
+      priority: c.priority || 1,
+      weight: c.weight || 1,
+    })),
+    ...(Array.isArray(extraConstraints)
+      ? extraConstraints.map((c, idx) => ({
+          id: c.id || (c._id ? c._id.toString() : `extra-${idx}`),
+          code: c.code,
+          type: c.type,
+          scope: c.scope,
+          target: c.target || {},
+          parameters: c.parameters || {},
+          priority: c.priority || 1,
+          weight: c.weight || 1,
+        }))
+      : []),
+  ];
 
   // 4. Fixed occupancy from existing PUBLISHED and EXTERNAL_FIXED timetables
   const fixedOccupancy = [];
@@ -197,6 +218,9 @@ async function buildSchedulerInput(academicContext, options = {}) {
     resources: normalizedResources,
     constraints: normalizedConstraints,
     fixedOccupancy,
+    ...(Array.isArray(lockedAssignments) && lockedAssignments.length > 0 ? { lockedAssignments } : {}),
+    ...(Array.isArray(previousAssignments) && previousAssignments.length > 0 ? { previousAssignments } : {}),
+    ...(minimizeChanges ? { minimizeChanges: true } : {}),
     ...(timeLimitSeconds ? { timeLimitSeconds: Number(timeLimitSeconds) } : {}),
     ...(numWorkers ? { numWorkers: Number(numWorkers) } : {}),
     ...(randomSeed !== undefined ? { randomSeed: Number(randomSeed) } : {}),

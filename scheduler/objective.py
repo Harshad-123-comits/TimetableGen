@@ -32,3 +32,22 @@ class ObjectiveBuilder:
             scaled_terms.append(expr * scaled_weight)
             
         self.model.Maximize(sum(scaled_terms))
+
+
+def apply_minimal_change_objective(obj_builder: ObjectiveBuilder, data: SchedulerInput):
+    if not getattr(data, "minimizeChanges", False) or not getattr(data, "previousAssignments", None):
+        return
+    prev_map = {p.sessionId: p for p in data.previousAssignments}
+    for c, var in obj_builder.var_manager.variables.items():
+        prev = prev_map.get(c.session.id)
+        if not prev:
+            continue
+        if (
+            c.day == prev.day
+            and c.start_period.id == prev.startPeriodId
+            and c.faculty.id == prev.facultyId
+            and c.resource.id == prev.resourceId
+        ):
+            obj_builder.add_term(var, 100.0)
+        elif c.day == prev.day and c.start_period.id == prev.startPeriodId:
+            obj_builder.add_term(var, 20.0)

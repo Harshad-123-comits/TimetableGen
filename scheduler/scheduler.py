@@ -6,7 +6,7 @@ from candidate_generator import generate_candidates
 from diagnostics import DiagnosticLogger, analyze_infeasibility
 from variables import VariableManager
 from hard_constraints import apply_structural_hard_constraints
-from objective import ObjectiveBuilder
+from objective import ObjectiveBuilder, apply_minimal_change_objective
 from constraint_registry import apply_registry_constraints
 from validator import validate_timetable
 
@@ -30,6 +30,7 @@ def solve_timetable(data: SchedulerInput) -> SchedulerOutput:
     # 4. Objective & Soft Constraints
     obj_builder = ObjectiveBuilder(model, var_manager, data, candidates)
     apply_registry_constraints(data.constraints, obj_builder, logger)
+    apply_minimal_change_objective(obj_builder, data)
     if logger.has_errors():
         return SchedulerOutput(status="ERROR", diagnostics=logger.get_all())
 
