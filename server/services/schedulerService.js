@@ -1,33 +1,76 @@
 const mongoose = require('mongoose');
-const { CollegeConfig } = require('../models/CollegeConfig');
 const { Faculty, FacultyAvailability, FacultyLeave } = require('../models/Faculty');
-const { Division, Batch, Semester } = require('../models/AcademicHierarchy');
+const { Division, Batch } = require('../models/AcademicHierarchy');
 const Resource = require('../models/Resource');
-const { TeachingSession, Subject } = require('../models/Subject');
+const { TeachingSession } = require('../models/Subject');
 const Constraint = require('../models/Constraint');
+const Timetable = require('../models/Timetable');
 
 /**
  * Normalizes all database entities into a deterministic JSON structure
  * suitable for the Python OR-Tools solver.
  */
-async function buildSchedulerInput(academicContext) {
-  const { semesterId, divisionIds } = academicContext;
+async function buildSchedulerInput(academicContext, options = {}) {
+  const { semesterId, divisionIds = [], timeLimitSeconds, numWorkers, randomSeed } = academicContext;
+  const { configurationSnapshot, excludeTimetableId } = options;
 
-  // 1. Configuration
-  const config = await mongoose.model('CollegeConfig').findOne({ isActive: true }).lean();
-  if (!config) throw new Error("No active CollegeConfig found.");
+  // 1. Configuration (prefer snapshot when validating/editing existing timetable)
+  let configDoc = null;
+  let configuration;
+  if (configurationSnapshot && configurationSnapshot.periods) {
+    configuration = configurationSnapshot;
+  } else {
+    configDoc = await mongoose.model('CollegeConfig').findOne({ isActive: true }).lean();
+    if (!configDoc) throw new Error('No active CollegeConfig found.');
+    configuration = {
+      days: configDoc.workingDays || [],
+      periods: (configDoc.periods || [])
+        .filter((p) => p.enabled !== false && p.type === 'TEACHING')
+        .map((p) => ({
+          id: p.id || (p._id ? p._id.toString() : p.name),
+          name: p.name,
+          startTime: p.startTime,
+          endTime: p.endTime,
+          durationMinutes: p.durationMinutes,
+        })),
+      breaks: (configDoc.breaks || []).map((b) => ({
+        id: b.id || (b._id ? b._id.toString() : b.name),
+        name: b.name,
+        startTime: b.startTime,
+        endTime: b.endTime,
+      })),
+    };
+  }
 
-  // 2. Faculty
+  // 2. Faculty + Maps for availability & leaves
   const facultyList = await Faculty.find({ isActive: true }).lean();
-  const availability = await FacultyAvailability.find().lean();
-  const leaves = await FacultyLeave.find({ status: 'APPROVED' }).lean();
+  const facultyIds = facultyList.map((f) => f._id);
 
-  const normalizedFaculty = facultyList.map(f => {
-    const avail = availability.find(a => a.facultyId.toString() === f._id.toString());
-    const facLeaves = leaves.filter(l => l.facultyId.toString() === f._id.toString());
-    
+  const [availabilityList, leavesList] = await Promise.all([
+    FacultyAvailability.find({ facultyId: { $in: facultyIds } }).lean(),
+    FacultyLeave.find({ facultyId: { $in: facultyIds }, status: 'APPROVED' }).lean(),
+  ]);
+
+  const availMap = new Map();
+  for (const a of availabilityList) {
+    availMap.set(a.facultyId.toString(), a.schedule || []);
+  }
+  const leavesMap = new Map();
+  for (const l of leavesList) {
+    const fid = l.facultyId.toString();
+    if (!leavesMap.has(fid)) leavesMap.set(fid, []);
+    leavesMap.get(fid).push({
+      date: l.date.toISOString().split('T')[0],
+      type: l.type,
+      fromPeriod: l.fromPeriod || '',
+      toPeriod: l.toPeriod || '',
+    });
+  }
+
+  const normalizedFaculty = facultyList.map((f) => {
+    const fid = f._id.toString();
     return {
-      id: f._id.toString(),
+      id: fid,
       name: f.name,
       departmentId: f.departmentId.toString(),
       maxHoursPerDay: f.maxHoursPerDay,
@@ -39,40 +82,37 @@ async function buildSchedulerInput(academicContext) {
       preferredBreakPeriods: f.preferredBreakPeriods || [],
       mandatoryBreakPeriods: f.mandatoryBreakPeriods || [],
       preferredTeachingPeriods: f.preferredTeachingPeriods || [],
-      availability: avail ? avail.schedule : [], // { day, availablePeriods: [] }
-      leaves: facLeaves.map(l => ({
-        date: l.date.toISOString().split('T')[0],
-        type: l.type,
-        fromPeriod: l.fromPeriod,
-        toPeriod: l.toPeriod
-      }))
+      availability: availMap.get(fid) || [],
+      leaves: leavesMap.get(fid) || [],
     };
   });
 
   // 3. Academic Structure
-  const divisions = await Division.find({ _id: { $in: divisionIds }, isActive: true }).lean();
-  const batches = await Batch.find({ divisionId: { $in: divisionIds }, isActive: true }).lean();
+  const divIdStrings = (divisionIds || []).map((d) => d.toString());
+  const [divisions, batches, resources, sessions, constraints] = await Promise.all([
+    Division.find({ _id: { $in: divisionIds }, isActive: true }).lean(),
+    Batch.find({ divisionId: { $in: divisionIds }, isActive: true }).lean(),
+    Resource.find({ isActive: true }).lean(),
+    TeachingSession.find({ divisionId: { $in: divisionIds } }).lean(),
+    Constraint.find({ status: 'ACTIVE', enabled: true }).lean(),
+  ]);
 
-  // 4. Resources
-  const resources = await Resource.find({ isActive: true }).lean();
-  const normalizedResources = resources.map(r => ({
+  const normalizedResources = resources.map((r) => ({
     id: r._id.toString(),
     name: r.name,
     resourceTypeId: r.resourceTypeId.toString(),
     resourceCategory: r.resourceCategory,
     capacity: r.capacity,
-    availability: r.availability || [],
-    equipmentIds: (r.equipmentIds || []).map(e => e.toString()),
+    availability: (r.availability || []).map((a) => ({
+      day: a.day,
+      availablePeriods: a.availablePeriods || (a.periodIds || []).map((p) => p.toString()),
+    })),
+    equipmentIds: (r.equipmentIds || []).map((e) => e.toString()),
     workstations: r.workstations || 0,
-    maxSimultaneousBatches: r.maxSimultaneousBatches || 1
+    maxSimultaneousBatches: r.maxSimultaneousBatches || 1,
   }));
 
-  // 5. Teaching Sessions
-  const sessions = await TeachingSession.find({
-    divisionId: { $in: divisionIds }
-  }).lean();
-
-  const normalizedSessions = sessions.map(s => ({
+  const normalizedSessions = sessions.map((s) => ({
     id: s._id.toString(),
     subjectId: s.subjectId.toString(),
     divisionId: s.divisionId.toString(),
@@ -80,21 +120,19 @@ async function buildSchedulerInput(academicContext) {
     sessionIndex: s.sessionIndex,
     type: s.type,
     durationPeriods: s.durationPeriods,
-    eligibleFacultyIds: (s.eligibleFacultyIds || []).map(f => f.toString()),
+    eligibleFacultyIds: (s.eligibleFacultyIds || []).map((f) => f.toString()),
     resourceRequirement: {
       resourceTypeId: s.requiredResourceTypeId ? s.requiredResourceTypeId.toString() : null,
       minimumCapacity: s.minimumCapacity || 0,
-      requiredEquipmentIds: (s.requiredEquipmentIds || []).map(e => e.toString()),
-      laboratoryMandatory: s.laboratoryMandatory,
+      requiredEquipmentIds: (s.requiredEquipmentIds || []).map((e) => e.toString()),
+      laboratoryMandatory: s.laboratoryMandatory || false,
       preferredResourceId: s.preferredResourceId ? s.preferredResourceId.toString() : null,
       minimumWorkstations: s.minimumWorkstations || 0,
-      requiredSimultaneousBatches: s.requiredSimultaneousBatches || 1
-    }
+      requiredSimultaneousBatches: s.requiredSimultaneousBatches || 1,
+    },
   }));
 
-  // 6. Constraints
-  const constraints = await Constraint.find({ status: 'ACTIVE' }).lean();
-  const normalizedConstraints = constraints.map(c => ({
+  const normalizedConstraints = constraints.map((c) => ({
     id: c._id.toString(),
     code: c.code,
     type: c.type,
@@ -102,35 +140,58 @@ async function buildSchedulerInput(academicContext) {
     target: c.target || {},
     parameters: c.parameters || {},
     priority: c.priority || 1,
-    weight: c.weight || 1
+    weight: c.weight || 1,
   }));
 
+  // 4. Fixed occupancy from existing PUBLISHED timetables of other divisions in the same semester
+  const fixedOccupancy = [];
+  if (semesterId) {
+    const pubQuery = {
+      status: 'PUBLISHED',
+      'academicContext.semesterId': semesterId,
+    };
+    if (excludeTimetableId) {
+      pubQuery._id = { $ne: excludeTimetableId };
+    }
+    const publishedOthers = await Timetable.find(pubQuery).select('entries academicContext').lean();
+    const targetDivSet = new Set(divIdStrings);
+    for (const tt of publishedOthers) {
+      for (const entry of tt.entries || []) {
+        const entryDiv = entry.divisionId ? entry.divisionId.toString() : '';
+        if (!targetDivSet.has(entryDiv)) {
+          fixedOccupancy.push({
+            facultyId: entry.facultyId ? entry.facultyId.toString() : null,
+            resourceId: entry.resourceId ? entry.resourceId.toString() : null,
+            divisionId: entryDiv || null,
+            batchIds: (entry.batchIds || []).map((b) => b.toString()),
+            day: entry.day,
+            periodIds: entry.periodIds || [],
+          });
+        }
+      }
+    }
+  }
+
   return {
-    configuration: {
-      days: config.workingDays || [],
-      periods: config.periods.filter(p => p.enabled && p.type === 'TEACHING').map(p => ({
-        id: p._id ? p._id.toString() : p.name, // Usually periods don't have ObjectIds if they are subdocs, use name as fallback
-        name: p.name,
-        startTime: p.startTime,
-        endTime: p.endTime,
-        durationMinutes: p.durationMinutes
-      })),
-      breaks: config.breaks.map(b => ({
-        id: b._id ? b._id.toString() : b.name,
-        name: b.name,
-        startTime: b.startTime,
-        endTime: b.endTime
-      }))
-    },
+    configurationVersion: configDoc?._id ? configDoc._id.toString() : undefined,
+    configuration,
     faculty: normalizedFaculty,
-    divisions: divisions.map(d => ({ id: d._id.toString(), name: d.name })),
-    batches: batches.map(b => ({ id: b._id.toString(), name: b.name, divisionId: b.divisionId.toString() })),
+    divisions: divisions.map((d) => ({ id: d._id.toString(), name: d.name })),
+    batches: batches.map((b) => ({
+      id: b._id.toString(),
+      name: b.name,
+      divisionId: b.divisionId.toString(),
+    })),
     sessions: normalizedSessions,
     resources: normalizedResources,
-    constraints: normalizedConstraints
+    constraints: normalizedConstraints,
+    fixedOccupancy,
+    ...(timeLimitSeconds ? { timeLimitSeconds: Number(timeLimitSeconds) } : {}),
+    ...(numWorkers ? { numWorkers: Number(numWorkers) } : {}),
+    ...(randomSeed !== undefined ? { randomSeed: Number(randomSeed) } : {}),
   };
 }
 
 module.exports = {
-  buildSchedulerInput
+  buildSchedulerInput,
 };

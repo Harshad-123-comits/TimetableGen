@@ -1,187 +1,493 @@
-const { buildSchedulerInput } = require('./schedulerService');
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/**
- * Parses time strings like "08:30" to minutes from midnight
- */
 const timeToMinutes = (timeStr) => {
-  if (!timeStr) return 0;
+  if (!timeStr || typeof timeStr !== 'string' || !timeStr.includes(':')) return 0;
   const [h, m] = timeStr.split(':').map(Number);
   return h * 60 + m;
 };
 
+const getWeekdayFromDate = (dateStr) => {
+  if (!dateStr) return '';
+  const dt = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return '';
+  return WEEKDAYS[dt.getUTCDay()];
+};
+
+const gapCrossesBreak = (currEnd, nextStart, breaks) => {
+  if (currEnd >= nextStart) return false;
+  return breaks.some((b) => b.startMins < nextStart && b.endMins > currEnd);
+};
+
+const makeError = (message, code = 'VALIDATION_ERROR') => {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+};
+
+const getConsecutiveRuns = (allPeriods, breaks) => {
+  if (allPeriods.length === 0) return [];
+  const runs = [[0]];
+  for (let i = 0; i < allPeriods.length - 1; i++) {
+    const currEnd = timeToMinutes(allPeriods[i].endTime);
+    const nextStart = timeToMinutes(allPeriods[i + 1].startTime);
+    if (gapCrossesBreak(currEnd, nextStart, breaks) || allPeriods[i].endTime !== allPeriods[i + 1].startTime) {
+      runs.push([i + 1]);
+    } else {
+      runs[runs.length - 1].push(i + 1);
+    }
+  }
+  return runs;
+};
+
+const matchingFacultyIds = (constraint, facultyList) => {
+  if (constraint.scope === 'COLLEGE') return facultyList.map((f) => f.id);
+  if (constraint.scope === 'DEPARTMENT') {
+    const deptId = constraint.target?.departmentId?.toString();
+    return facultyList.filter((f) => f.departmentId?.toString() === deptId).map((f) => f.id);
+  }
+  if (constraint.scope === 'FACULTY') {
+    const fid = constraint.target?.facultyId?.toString();
+    return fid ? [fid] : [];
+  }
+  return [];
+};
+
 /**
- * Validates a timetable against the full CollegeConfig and rules.
+ * Full independent Node-side mirror of Python CP-SAT rules.
+ * Gates generation persistence, manual drag/drop moves, approval requests, approvals, and publish.
  */
 function validateTimetableHardened(timetableJson, schedulerInput) {
-  if (timetableJson.status === 'INFEASIBLE' || timetableJson.status === 'ERROR' || timetableJson.status === 'UNKNOWN') return;
-  
+  if (
+    timetableJson.status === 'INFEASIBLE' ||
+    timetableJson.status === 'ERROR' ||
+    timetableJson.status === 'UNKNOWN'
+  ) {
+    return true;
+  }
+
   const entries = timetableJson.timetable || [];
-  
-  const { configuration, faculty, sessions, resources, divisions, batches, constraints } = schedulerInput;
-  
-  // 1. Period Ordering and Timing Validation
-  // Load periods and sort by startTime
-  const allPeriods = [...configuration.periods].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+  const {
+    configuration,
+    faculty = [],
+    sessions = [],
+    resources = [],
+    divisions = [],
+    constraints = [],
+    fixedOccupancy = [],
+  } = schedulerInput;
+
+  const allPeriods = [...(configuration.periods || [])].sort(
+    (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+  );
   const periodIndexMap = new Map();
   allPeriods.forEach((p, index) => periodIndexMap.set(p.id, { ...p, index }));
 
-  // Load breaks
-  const breaks = configuration.breaks.map(b => ({
+  const breaks = (configuration.breaks || []).map((b) => ({
     ...b,
     startMins: timeToMinutes(b.startTime),
-    endMins: timeToMinutes(b.endTime)
+    endMins: timeToMinutes(b.endTime),
   }));
+  const runs = getConsecutiveRuns(allPeriods, breaks);
 
-  const sessionMap = new Map();
-  sessions.forEach(s => sessionMap.set(s.id, s));
+  const sessionMap = new Map(sessions.map((s) => [s.id.toString(), s]));
+  const facultyMap = new Map(faculty.map((f) => [f.id.toString(), f]));
+  const resourceMap = new Map(resources.map((r) => [r.id.toString(), r]));
 
-  const facultyMap = new Map();
-  faculty.forEach(f => facultyMap.set(f.id, f));
-
-  const resourceMap = new Map();
-  resources.forEach(r => resourceMap.set(r.id, r));
-
-  // Collisions Tracking
   const facultyPeriodMap = new Map();
-  const roomPeriodMap = new Map();
-  const divisionPeriodMap = new Map();
+  const resourceDivPeriodMap = new Map();
+  const resourceBatchCountMap = new Map();
+  const resourceWorkstationMap = new Map();
+  const divisionWidePeriodMap = new Map();
+  const divisionAnyBatchPeriodMap = new Map();
   const batchPeriodMap = new Map();
+
+  // Seed fixed occupancy from external published timetables
+  for (const occ of fixedOccupancy) {
+    for (const pid of occ.periodIds || []) {
+      const dp = `${occ.day}-${pid}`;
+      if (occ.facultyId) {
+        facultyPeriodMap.set(`${occ.facultyId}-${dp}`, { external: true });
+      }
+      if (occ.resourceId) {
+        const rKey = `${occ.resourceId}-${dp}`;
+        if (!occ.batchIds || occ.batchIds.length === 0) {
+          resourceDivPeriodMap.set(rKey, { external: true });
+        } else {
+          resourceBatchCountMap.set(rKey, (resourceBatchCountMap.get(rKey) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  // Accumulators for faculty daily/weekly limits & consecutive periods
+  const facDayMinutes = new Map();
+  const facDayPeriods = new Map();
+  const facWeekMinutes = new Map();
+  const facWeekPeriods = new Map();
+  const facDayIndices = new Map();
+  const divDayIndices = new Map();
 
   const sessionCounts = {};
 
   for (const entry of entries) {
     const sessionIdStr = entry.sessionId.toString();
     sessionCounts[sessionIdStr] = (sessionCounts[sessionIdStr] || 0) + 1;
-    
+
     const session = sessionMap.get(sessionIdStr);
-    if (!session) throw new Error(`Unknown session ${entry.sessionId}`);
+    if (!session) throw makeError(`Unknown session ${entry.sessionId}`, 'UNKNOWN_SESSION');
 
     // Enrich for persistence
     entry.subjectId = session.subjectId;
     entry.divisionId = session.divisionId;
     entry.batchIds = session.batchId ? [session.batchId] : [];
 
-    const fac = facultyMap.get(entry.facultyId.toString());
-    if (!fac) throw new Error(`Unknown faculty ${entry.facultyId}`);
+    const facId = entry.facultyId.toString();
+    const resId = entry.resourceId.toString();
+    const fac = facultyMap.get(facId);
+    if (!fac) throw makeError(`Unknown faculty ${entry.facultyId}`, 'UNKNOWN_FACULTY');
 
-    const res = resourceMap.get(entry.resourceId.toString());
-    if (!res) throw new Error(`Unknown resource ${entry.resourceId}`);
+    if (session.eligibleFacultyIds?.length && !session.eligibleFacultyIds.includes(facId)) {
+      throw makeError(`Faculty ${fac.name} is not eligible for session ${session.id}`, 'FACULTY_NOT_ELIGIBLE');
+    }
+
+    const res = resourceMap.get(resId);
+    if (!res) throw makeError(`Unknown resource ${entry.resourceId}`, 'UNKNOWN_RESOURCE');
 
     if (!configuration.days.includes(entry.day)) {
-      throw new Error(`Invalid day ${entry.day}`);
+      throw makeError(`Invalid day ${entry.day}`, 'INVALID_DAY');
     }
 
-    // 2. Validate Period Duration & Consecutive Flow
-    if (entry.periodIds.length !== session.durationPeriods) {
-      throw new Error(`Session ${session.id} expects ${session.durationPeriods} periods but occupied ${entry.periodIds.length}`);
+    // 1. Duration, Period Validity, Consecutive & Break Check
+    if (!Array.isArray(entry.periodIds) || entry.periodIds.length !== session.durationPeriods) {
+      throw makeError(
+        `Session ${session.id} expects ${session.durationPeriods} periods but occupied ${entry.periodIds?.length || 0}`,
+        'DURATION_MISMATCH'
+      );
     }
 
-    const occupiedPeriods = entry.periodIds.map(pid => {
+    const occupiedPeriods = entry.periodIds.map((pid) => {
       const p = periodIndexMap.get(pid);
-      if (!p) throw new Error(`Invalid period ID ${pid}`);
+      if (!p) throw makeError(`Invalid period ID ${pid}`, 'INVALID_PERIOD');
       return p;
     });
-
-    // Sort occupied periods
     occupiedPeriods.sort((a, b) => a.index - b.index);
 
     if (occupiedPeriods[0].id !== entry.startPeriodId) {
-      throw new Error(`Session ${session.id} startPeriodId ${entry.startPeriodId} does not match earliest occupied period ${occupiedPeriods[0].id}`);
+      throw makeError(
+        `Session ${session.id} startPeriodId ${entry.startPeriodId} does not match earliest occupied period ${occupiedPeriods[0].id}`,
+        'START_PERIOD_MISMATCH'
+      );
     }
 
-    // Check consecutive bounds and breaks
     if (occupiedPeriods.length > 1) {
       for (let i = 0; i < occupiedPeriods.length - 1; i++) {
         const curr = occupiedPeriods[i];
         const next = occupiedPeriods[i + 1];
-
         if (next.index - curr.index !== 1) {
-          throw new Error(`Session ${session.id} periods are not consecutive: ${curr.id} and ${next.id}`);
+          throw makeError(`Session ${session.id} periods are not consecutive: ${curr.id} and ${next.id}`, 'NON_CONSECUTIVE_PERIODS');
         }
-
-        // 3. Break Validation: session must not cross a configured break
         const currEnd = timeToMinutes(curr.endTime);
         const nextStart = timeToMinutes(next.startTime);
-
-        // If there's a gap between consecutive teaching periods, check if it overlaps a break
         if (currEnd < nextStart) {
-          const crossesBreak = breaks.some(b => 
-             // If break starts at or before the gap starts, and ends at or after the gap ends
-             (b.startMins >= currEnd && b.endMins <= nextStart) ||
-             (b.startMins < nextStart && b.endMins > currEnd)
-          );
-          if (crossesBreak) {
-            const error = new Error(`The selected ${session.durationPeriods}-period session crosses the configured break.`);
-            error.code = 'SESSION_CROSSES_BREAK';
-            throw error;
+          if (gapCrossesBreak(currEnd, nextStart, breaks)) {
+            throw makeError(`The selected ${session.durationPeriods}-period session crosses the configured break.`, 'SESSION_CROSSES_BREAK');
           }
+          throw makeError(`Session ${session.id} spans an unscheduled time gap between ${curr.id} and ${next.id}`, 'SESSION_CROSSES_GAP');
         }
       }
     }
 
-    // Faculty availability/leave check (simplified for now based on available array)
-    const facAvail = fac.availability.find(a => a.day === entry.day);
-    if (facAvail && facAvail.availablePeriods.length > 0) {
+    // 2. Faculty Availability, Mandatory Breaks & Leaves
+    const facAvail = (fac.availability || []).find((a) => a.day === entry.day);
+    if (facAvail && Array.isArray(facAvail.availablePeriods)) {
       for (const pid of entry.periodIds) {
         if (!facAvail.availablePeriods.includes(pid)) {
-          const err = new Error(`Faculty ${fac.name} is not available on ${entry.day} period ${pid}`);
-          err.code = 'FACULTY_UNAVAILABLE';
-          throw err;
+          throw makeError(`Faculty ${fac.name} is not available on ${entry.day} period ${pid}`, 'FACULTY_UNAVAILABLE');
+        }
+      }
+    } else if ((fac.availability || []).length > 0) {
+      throw makeError(`Faculty ${fac.name} is not available on ${entry.day}`, 'FACULTY_UNAVAILABLE');
+    }
+
+    if (Array.isArray(fac.mandatoryBreakPeriods)) {
+      for (const pid of entry.periodIds) {
+        if (fac.mandatoryBreakPeriods.includes(pid)) {
+          throw makeError(`Faculty ${fac.name} has a mandatory break during period ${pid}`, 'FACULTY_MANDATORY_BREAK');
         }
       }
     }
 
-    // TODO: Advanced check for leaves mapping dates to days
-    // TODO: Resource compatibility (capacity, type)
-    if (session.resourceRequirement) {
-       if (session.resourceRequirement.minimumCapacity && res.capacity < session.resourceRequirement.minimumCapacity) {
-         throw new Error(`Resource ${res.name} capacity (${res.capacity}) is less than required (${session.resourceRequirement.minimumCapacity})`);
-       }
+    for (const leave of fac.leaves || []) {
+      if (getWeekdayFromDate(leave.date) === entry.day) {
+        if (!leave.fromPeriod && !leave.toPeriod) {
+          throw makeError(`Faculty ${fac.name} is on full-day leave on ${entry.day}`, 'FACULTY_ON_LEAVE');
+        }
+        const lStart = periodIndexMap.get(leave.fromPeriod)?.index ?? 0;
+        const lEnd = periodIndexMap.get(leave.toPeriod)?.index ?? allPeriods.length - 1;
+        const minL = Math.min(lStart, lEnd);
+        const maxL = Math.max(lStart, lEnd);
+        const minS = occupiedPeriods[0].index;
+        const maxS = occupiedPeriods[occupiedPeriods.length - 1].index;
+        if (Math.max(minL, minS) <= Math.min(maxL, maxS)) {
+          throw makeError(`Faculty ${fac.name} is on partial leave on ${entry.day}`, 'FACULTY_ON_LEAVE');
+        }
+      }
     }
 
-    // Collisions
+    // 3. Full Resource Compatibility & Resource Availability
+    const req = session.resourceRequirement || {};
+    if (req.resourceTypeId && res.resourceTypeId?.toString() !== req.resourceTypeId.toString()) {
+      throw makeError(`Resource ${res.name} does not match required resourceTypeId`, 'RESOURCE_TYPE_MISMATCH');
+    }
+    if (req.laboratoryMandatory && res.resourceCategory !== 'LAB') {
+      throw makeError(`Session ${session.id} requires a LAB resource`, 'LAB_MANDATORY');
+    }
+    if (req.minimumCapacity && res.capacity < req.minimumCapacity) {
+      throw makeError(
+        `Resource ${res.name} capacity (${res.capacity}) is less than required (${req.minimumCapacity})`,
+        'CAPACITY_EXCEEDED'
+      );
+    }
+    if (req.minimumWorkstations > 0 && (res.workstations || 0) < req.minimumWorkstations) {
+      throw makeError(
+        `Resource ${res.name} workstations (${res.workstations || 0}) is less than required (${req.minimumWorkstations})`,
+        'WORKSTATIONS_INSUFFICIENT'
+      );
+    }
+    if (req.requiredSimultaneousBatches > (res.maxSimultaneousBatches || 1)) {
+      throw makeError(`Resource ${res.name} cannot accommodate simultaneous batches`, 'SIMULTANEOUS_BATCHES_UNSUPPORTED');
+    }
+    if (Array.isArray(req.requiredEquipmentIds) && req.requiredEquipmentIds.length > 0) {
+      const resEquip = new Set((res.equipmentIds || []).map((e) => e.toString()));
+      for (const eqId of req.requiredEquipmentIds) {
+        if (!resEquip.has(eqId.toString())) {
+          throw makeError(`Resource ${res.name} is missing required equipment ${eqId}`, 'EQUIPMENT_MISSING');
+        }
+      }
+    }
+    if (Array.isArray(res.availability) && res.availability.length > 0) {
+      const rAvail = res.availability.find((a) => a.day === entry.day);
+      const allowedPids = rAvail?.availablePeriods || rAvail?.periodIds || [];
+      if (!rAvail || !entry.periodIds.every((pid) => allowedPids.includes(pid))) {
+        throw makeError(`Resource ${res.name} is unavailable on ${entry.day}`, 'RESOURCE_UNAVAILABLE');
+      }
+    }
+
+    // Accumulate workload stats
+    const entryMins = occupiedPeriods.reduce((acc, p) => acc + (p.durationMinutes || 60), 0);
+    const facDayKey = `${facId}-${entry.day}`;
+    facDayMinutes.set(facDayKey, (facDayMinutes.get(facDayKey) || 0) + entryMins);
+    facDayPeriods.set(facDayKey, (facDayPeriods.get(facDayKey) || 0) + occupiedPeriods.length);
+    facWeekMinutes.set(facId, (facWeekMinutes.get(facId) || 0) + entryMins);
+    facWeekPeriods.set(facId, (facWeekPeriods.get(facId) || 0) + occupiedPeriods.length);
+
+    if (!facDayIndices.has(facDayKey)) facDayIndices.set(facDayKey, new Set());
+    occupiedPeriods.forEach((p) => facDayIndices.get(facDayKey).add(p.index));
+
+    const divDayKey = `${session.divisionId}-${entry.day}`;
+    if (!divDayIndices.has(divDayKey)) divDayIndices.set(divDayKey, new Set());
+    occupiedPeriods.forEach((p) => divDayIndices.get(divDayKey).add(p.index));
+
+    // 4. Collisions (Faculty, Resource w/ maxSimultaneousBatches, Division vs Batch)
+    const isBatch = Boolean(session.batchId);
+    const wsNeeded = req.minimumWorkstations || 0;
+    const maxBatches = Math.max(1, res.maxSimultaneousBatches || 1);
+
     for (const periodId of entry.periodIds) {
       const dayPeriod = `${entry.day}-${periodId}`;
-      
-      const facKey = `${entry.facultyId}-${dayPeriod}`;
+
+      const facKey = `${facId}-${dayPeriod}`;
       if (facultyPeriodMap.has(facKey)) {
-        const err = new Error(`Faculty collision: ${fac.name} is already teaching during ${dayPeriod}`);
-        err.code = 'FACULTY_CONFLICT';
-        throw err;
+        throw makeError(`Faculty collision: ${fac.name} is already teaching during ${dayPeriod}`, 'FACULTY_CONFLICT');
       }
       facultyPeriodMap.set(facKey, entry);
-      
-      const roomKey = `${entry.resourceId}-${dayPeriod}`;
-      if (roomPeriodMap.has(roomKey)) {
-        const err = new Error(`Resource collision: ${res.name} is occupied during ${dayPeriod}`);
-        err.code = 'RESOURCE_CONFLICT';
-        throw err;
+
+      const roomKey = `${resId}-${dayPeriod}`;
+      if (!isBatch) {
+        if (resourceDivPeriodMap.has(roomKey) || (resourceBatchCountMap.get(roomKey) || 0) > 0) {
+          throw makeError(`Resource collision: ${res.name} is occupied during ${dayPeriod}`, 'RESOURCE_CONFLICT');
+        }
+        resourceDivPeriodMap.set(roomKey, entry);
+      } else {
+        const nextCount = (resourceBatchCountMap.get(roomKey) || 0) + 1;
+        if (resourceDivPeriodMap.has(roomKey) || nextCount > maxBatches) {
+          throw makeError(`Resource collision: ${res.name} exceeded simultaneous batch capacity (${maxBatches}) during ${dayPeriod}`, 'RESOURCE_CONFLICT');
+        }
+        resourceBatchCountMap.set(roomKey, nextCount);
+        if (res.workstations > 0 && wsNeeded > 0) {
+          const nextWs = (resourceWorkstationMap.get(roomKey) || 0) + wsNeeded;
+          if (nextWs > res.workstations) {
+            throw makeError(`Resource ${res.name} workstation limit (${res.workstations}) exceeded during ${dayPeriod}`, 'WORKSTATIONS_EXCEEDED');
+          }
+          resourceWorkstationMap.set(roomKey, nextWs);
+        }
       }
-      roomPeriodMap.set(roomKey, entry);
 
       const divKey = `${session.divisionId}-${dayPeriod}`;
-      if (divisionPeriodMap.has(divKey)) throw new Error(`Division collision: Division has multiple sessions during ${dayPeriod}`);
-      divisionPeriodMap.set(divKey, entry);
-
-      if (entry.batchIds && entry.batchIds.length > 0) {
-        for (const batchId of entry.batchIds) {
-          const batchKey = `${batchId}-${dayPeriod}`;
-          if (batchPeriodMap.has(batchKey)) throw new Error(`Batch collision: Batch has multiple sessions during ${dayPeriod}`);
-          batchPeriodMap.set(batchKey, entry);
+      if (!isBatch) {
+        if (divisionWidePeriodMap.has(divKey) || divisionAnyBatchPeriodMap.has(divKey)) {
+          throw makeError(`Division collision: Division has multiple sessions during ${dayPeriod}`, 'DIVISION_CONFLICT');
         }
-      } else if (session.batchId) {
-        // Fallback if frontend dragged an unpopulated array
-        const batchKey = `${session.batchId}-${dayPeriod}`;
-        if (batchPeriodMap.has(batchKey)) throw new Error(`Batch collision: Batch has multiple sessions during ${dayPeriod}`);
-        batchPeriodMap.set(batchKey, entry);
+        divisionWidePeriodMap.set(divKey, entry);
+      } else {
+        if (divisionWidePeriodMap.has(divKey)) {
+          throw makeError(`Division collision: Batch collides with division-wide lecture during ${dayPeriod}`, 'DIVISION_CONFLICT');
+        }
+        divisionAnyBatchPeriodMap.set(divKey, true);
+        const bKey = `${session.divisionId}-${session.batchId}-${dayPeriod}`;
+        if (batchPeriodMap.has(bKey)) {
+          throw makeError(`Batch collision: Batch has multiple sessions during ${dayPeriod}`, 'BATCH_CONFLICT');
+        }
+        batchPeriodMap.set(bKey, entry);
       }
     }
   }
 
-  // Exactly once validation
+  // 5. Exactly once
   for (const s of sessions) {
-    if (sessionCounts[s.id] !== 1) {
-      throw new Error(`Session ${s.id} is scheduled ${sessionCounts[s.id] || 0} times instead of exactly once.`);
+    if (sessionCounts[s.id.toString()] !== 1) {
+      throw makeError(
+        `Session ${s.id} is scheduled ${sessionCounts[s.id.toString()] || 0} times instead of exactly once.`,
+        'SESSION_EXACTLY_ONCE'
+      );
+    }
+  }
+
+  // 6. Faculty workload, consecutive limits, and break requirements
+  const configuredBreakDurations = breaks.map((b) => b.endMins - b.startMins);
+
+  for (const fac of faculty) {
+    const fid = fac.id.toString();
+    if (fac.maxHoursPerDay !== undefined && fac.maxHoursPerDay !== null) {
+      for (const day of configuration.days) {
+        const mins = facDayMinutes.get(`${fid}-${day}`) || 0;
+        if (mins > fac.maxHoursPerDay * 60 + 1e-6) {
+          throw makeError(`Faculty ${fac.name} exceeds maxHoursPerDay (${fac.maxHoursPerDay}h) on ${day}`, 'MAX_DAILY_HOURS_EXCEEDED');
+        }
+      }
+    }
+    if (fac.maxHoursPerWeek !== undefined && fac.maxHoursPerWeek !== null) {
+      const mins = facWeekMinutes.get(fid) || 0;
+      if (mins > fac.maxHoursPerWeek * 60 + 1e-6) {
+        throw makeError(`Faculty ${fac.name} exceeds maxHoursPerWeek (${fac.maxHoursPerWeek}h)`, 'MAX_WEEKLY_HOURS_EXCEEDED');
+      }
+    }
+    if (fac.maxConsecutivePeriods) {
+      const k = fac.maxConsecutivePeriods;
+      for (const day of configuration.days) {
+        const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
+        for (const run of runs) {
+          for (let i = 0; i <= run.length - (k + 1); i++) {
+            const win = run.slice(i, i + k + 1);
+            if (win.every((idx) => idxSet.has(idx))) {
+              throw makeError(`Faculty ${fac.name} exceeds maxConsecutivePeriods (${k}) on ${day}`, 'MAX_CONSECUTIVE_EXCEEDED');
+            }
+          }
+        }
+      }
+    }
+    const reqBreaks = Math.max(fac.requiresBreak ? 1 : 0, fac.minBreaksPerDay || 0);
+    if (reqBreaks > 0) {
+      const minBrkMins = fac.minBreakDurationMinutes || 0;
+      const cfgBreaks = configuredBreakDurations.filter((d) => d >= minBrkMins).length;
+      const remaining = Math.max(0, reqBreaks - cfgBreaks);
+      if (remaining > 0) {
+        const eligibleIndices = allPeriods
+          .map((p, idx) => ((p.durationMinutes || 0) >= minBrkMins ? idx : -1))
+          .filter((idx) => idx !== -1);
+        for (const day of configuration.days) {
+          const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
+          const freeCount = eligibleIndices.filter((idx) => !idxSet.has(idx)).length;
+          if (freeCount < remaining) {
+            throw makeError(`Faculty ${fac.name} does not have ${reqBreaks} break(s) on ${day}`, 'FACULTY_BREAK_VIOLATION');
+          }
+        }
+      }
+    }
+  }
+
+  // 7. Explicit HARD constraints
+  for (const c of constraints) {
+    if (c.type !== 'HARD') continue;
+    if (c.code === 'MAX_FACULTY_DAILY_HOURS') {
+      const targets = matchingFacultyIds(c, faculty);
+      const maxP = c.parameters?.maximumPeriods;
+      const maxH = c.parameters?.maximumHours ?? c.parameters?.maximum;
+      for (const fid of targets) {
+        for (const day of configuration.days) {
+          if (maxP !== undefined && (facDayPeriods.get(`${fid}-${day}`) || 0) > maxP) {
+            throw makeError(`Constraint MAX_FACULTY_DAILY_HOURS exceeded on ${day}`, 'CONSTRAINT_VIOLATION');
+          }
+          if (maxH !== undefined && (facDayMinutes.get(`${fid}-${day}`) || 0) > maxH * 60 + 1e-6) {
+            throw makeError(`Constraint MAX_FACULTY_DAILY_HOURS exceeded on ${day}`, 'CONSTRAINT_VIOLATION');
+          }
+        }
+      }
+    } else if (c.code === 'MAX_FACULTY_WEEKLY_HOURS') {
+      const targets = matchingFacultyIds(c, faculty);
+      const maxP = c.parameters?.maximumPeriods;
+      const maxH = c.parameters?.maximumHours ?? c.parameters?.maximum;
+      for (const fid of targets) {
+        if (maxP !== undefined && (facWeekPeriods.get(fid) || 0) > maxP) {
+          throw makeError(`Constraint MAX_FACULTY_WEEKLY_HOURS exceeded`, 'CONSTRAINT_VIOLATION');
+        }
+        if (maxH !== undefined && (facWeekMinutes.get(fid) || 0) > maxH * 60 + 1e-6) {
+          throw makeError(`Constraint MAX_FACULTY_WEEKLY_HOURS exceeded`, 'CONSTRAINT_VIOLATION');
+        }
+      }
+    } else if (c.code === 'MAX_CONSECUTIVE_LECTURES') {
+      const k = c.parameters?.maximum ?? 3;
+      const targets = matchingFacultyIds(c, faculty);
+      for (const fid of targets) {
+        for (const day of configuration.days) {
+          const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
+          for (const run of runs) {
+            for (let i = 0; i <= run.length - (k + 1); i++) {
+              if (run.slice(i, i + k + 1).every((idx) => idxSet.has(idx))) {
+                throw makeError(`Constraint MAX_CONSECUTIVE_LECTURES (${k}) exceeded on ${day}`, 'CONSTRAINT_VIOLATION');
+              }
+            }
+          }
+        }
+      }
+    } else if (c.code === 'MINIMUM_FACULTY_BREAK') {
+      const afterK = c.parameters?.afterConsecutivePeriods ?? 2;
+      const brkLen = c.parameters?.breakDurationPeriods ?? 1;
+      const targets = matchingFacultyIds(c, faculty);
+      for (const fid of targets) {
+        for (const day of configuration.days) {
+          const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
+          for (const run of runs) {
+            for (let i = 0; i <= run.length - (afterK + brkLen); i++) {
+              const kSlice = run.slice(i, i + afterK);
+              const bSlice = run.slice(i + afterK, i + afterK + brkLen);
+              if (kSlice.every((idx) => idxSet.has(idx)) && bSlice.some((idx) => idxSet.has(idx))) {
+                throw makeError(`Constraint MINIMUM_FACULTY_BREAK violated on ${day}`, 'CONSTRAINT_VIOLATION');
+              }
+            }
+          }
+        }
+      }
+    } else if (c.code === 'AVOID_GAPS') {
+      const maxGaps = c.parameters?.maxGapsPerDay ?? 0;
+      const targetDivs =
+        c.scope === 'DIVISION' && c.target?.divisionId
+          ? [c.target.divisionId.toString()]
+          : divisions.map((d) => d.id.toString());
+      for (const divId of targetDivs) {
+        for (const day of configuration.days) {
+          const idxSet = divDayIndices.get(`${divId}-${day}`);
+          if (!idxSet || idxSet.size < 2) continue;
+          const sorted = [...idxSet].sort((a, b) => a - b);
+          let gaps = 0;
+          for (let idx = sorted[0] + 1; idx < sorted[sorted.length - 1]; idx++) {
+            if (!idxSet.has(idx)) gaps += 1;
+          }
+          if (gaps > maxGaps) {
+            throw makeError(`Constraint AVOID_GAPS exceeded on ${day} (${gaps} gaps > ${maxGaps})`, 'CONSTRAINT_VIOLATION');
+          }
+        }
+      }
     }
   }
 
@@ -190,5 +496,5 @@ function validateTimetableHardened(timetableJson, schedulerInput) {
 
 module.exports = {
   validateTimetableHardened,
-  timeToMinutes
+  timeToMinutes,
 };

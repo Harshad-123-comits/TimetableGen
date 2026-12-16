@@ -19,7 +19,7 @@ class BreakInfo(BaseModel):
 class Configuration(BaseModel):
     days: List[str]
     periods: List[Period]
-    breaks: List[BreakInfo]
+    breaks: List[BreakInfo] = Field(default_factory=list)
 
 class FacultyAvailability(BaseModel):
     day: str
@@ -28,8 +28,8 @@ class FacultyAvailability(BaseModel):
 class FacultyLeave(BaseModel):
     date: str
     type: str
-    fromPeriod: str
-    toPeriod: str
+    fromPeriod: Optional[str] = ""
+    toPeriod: Optional[str] = ""
 
 class Faculty(BaseModel):
     id: str
@@ -74,11 +74,14 @@ class Session(BaseModel):
     type: str
     durationPeriods: int
     eligibleFacultyIds: List[str] = Field(default_factory=list)
-    resourceRequirement: ResourceRequirement
+    resourceRequirement: ResourceRequirement = Field(default_factory=ResourceRequirement)
 
 class ResourceAvailability(BaseModel):
     day: str
-    availablePeriods: List[str]
+    availablePeriods: List[str] = Field(default_factory=list)
+
+    # Support legacy/alternate field name periodIds if passed
+    periodIds: Optional[List[str]] = None
 
 class Resource(BaseModel):
     id: str
@@ -101,14 +104,26 @@ class Constraint(BaseModel):
     priority: int = 1
     weight: float = 1.0
 
+class FixedOccupancyEntry(BaseModel):
+    facultyId: Optional[str] = None
+    resourceId: Optional[str] = None
+    divisionId: Optional[str] = None
+    batchIds: List[str] = Field(default_factory=list)
+    day: str
+    periodIds: List[str] = Field(default_factory=list)
+
 class SchedulerInput(BaseModel):
     configuration: Configuration
     faculty: List[Faculty]
     divisions: List[Division]
-    batches: List[Batch]
+    batches: List[Batch] = Field(default_factory=list)
     sessions: List[Session]
     resources: List[Resource]
-    constraints: List[Constraint]
+    constraints: List[Constraint] = Field(default_factory=list)
+    fixedOccupancy: List[FixedOccupancyEntry] = Field(default_factory=list)
+    timeLimitSeconds: float = 60.0
+    numWorkers: int = 4
+    randomSeed: Optional[int] = 42
 
 # --- Output Models ---
 
@@ -116,6 +131,7 @@ class Diagnostic(BaseModel):
     code: str
     message: str
     sessionId: Optional[str] = None
+    details: Optional[Dict[str, Any]] = None
 
 class TimetableEntry(BaseModel):
     sessionId: str

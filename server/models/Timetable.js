@@ -56,7 +56,10 @@ const TimetableSchema = new mongoose.Schema({
     configurationVersion: { type: mongoose.Schema.Types.ObjectId, ref: 'CollegeConfig' },
     generationTimestamp: { type: Date, default: Date.now }
   },
-  
+
+  configurationSnapshot: { type: mongoose.Schema.Types.Mixed },
+  constraintSnapshot: [{ type: mongoose.Schema.Types.Mixed }],
+
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 

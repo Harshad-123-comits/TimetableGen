@@ -18,6 +18,7 @@ const Scheduler = () => {
 
   const [selectedSemester, setSelectedSemester] = useState('');
   const [selectedDivision, setSelectedDivision] = useState('');
+  const [extraDivisions, setExtraDivisions] = useState([]);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
@@ -64,20 +65,23 @@ const Scheduler = () => {
   };
 
   const handleGenerate = async () => {
-    if (!selectedSemester || !selectedDivision) {
+    const divisionIds = Array.from(
+      new Set([selectedDivision, ...extraDivisions].filter(Boolean))
+    );
+    if (!selectedSemester || divisionIds.length === 0) {
       const msg = 'Please select Semester and Division';
       toast.error(msg);
       setError({ message: msg });
       return;
     }
-    
+
     setIsGenerating(true);
     setResult(null);
     setError(null);
 
     const context = {
       semesterId: selectedSemester,
-      divisionIds: [selectedDivision]
+      divisionIds,
     };
 
     try {
@@ -241,7 +245,7 @@ const Scheduler = () => {
           </select>
         </div>
         <div className="flex-1">
-          <label className="block text-sm font-medium text-gray-400 mb-2">Division</label>
+          <label className="block text-sm font-medium text-gray-400 mb-2">Primary Division</label>
           <select 
             className="w-full bg-gray-900 text-white rounded p-2 border border-gray-700"
             value={selectedDivision}
@@ -250,6 +254,29 @@ const Scheduler = () => {
             <option value="">Select Division...</option>
             {divisions.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
           </select>
+          {divisions.length > 1 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {divisions
+                .filter((d) => d._id !== selectedDivision)
+                .map((d) => {
+                  const checked = extraDivisions.includes(d._id);
+                  return (
+                    <label key={d._id} className="inline-flex items-center space-x-1.5 text-xs text-gray-300 bg-gray-900/70 px-2 py-1 rounded border border-gray-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setExtraDivisions((prev) =>
+                            e.target.checked ? [...prev, d._id] : prev.filter((id) => id !== d._id)
+                          );
+                        }}
+                      />
+                      <span>+ {d.name}</span>
+                    </label>
+                  );
+                })}
+            </div>
+          )}
         </div>
         <div>
           <button 

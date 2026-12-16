@@ -1,11 +1,39 @@
+const mongoose = require('mongoose');
 const CollegeConfig = require('../models/CollegeConfig');
 const { validateTimetableConfig } = require('../utils/validation');
 
-exports.getCollegeConfig = async (req, res) => {
+const stabilizeSubdocs = (incoming = [], existing = []) => {
+  const byId = new Map();
+  const byName = new Map();
+  for (const item of existing) {
+    const stableId = item.id || (item._id ? item._id.toString() : null);
+    if (stableId) byId.set(stableId, item);
+    if (item._id) byId.set(item._id.toString(), item);
+    if (item.name) byName.set(item.name, item);
+  }
+  return incoming.map((item) => {
+    const matched =
+      (item.id && byId.get(item.id)) ||
+      (item._id && byId.get(item._id.toString())) ||
+      (item.name && byName.get(item.name));
+    const stableId =
+      item.id ||
+      matched?.id ||
+      (matched?._id ? matched._id.toString() : null) ||
+      (item._id ? item._id.toString() : null) ||
+      new mongoose.Types.ObjectId().toString();
+    return {
+      ...item,
+      _id: matched?._id || item._id || new mongoose.Types.ObjectId(),
+      id: stableId,
+    };
+  });
+};
+
+exports.getCollegeConfig = async (_req, res) => {
   try {
-    let config = await CollegeConfig.findOne({ isActive: true });
+    const config = await CollegeConfig.findOne({ isActive: true });
     if (!config) {
-      // Return empty default if none exists
       return res.status(200).json(null);
     }
     res.status(200).json(config);
@@ -18,7 +46,6 @@ exports.updateCollegeConfig = async (req, res) => {
   try {
     const { name, workingDays, collegeStartTime, collegeEndTime, periods, breaks } = req.body;
 
-    // Validate times and overlaps
     try {
       validateTimetableConfig(collegeStartTime, collegeEndTime, periods || [], breaks || []);
     } catch (validationError) {
@@ -26,14 +53,17 @@ exports.updateCollegeConfig = async (req, res) => {
     }
 
     let config = await CollegeConfig.findOne({ isActive: true });
-    
+
+    const stabilizedPeriods = stabilizeSubdocs(periods || [], config?.periods || []);
+    const stabilizedBreaks = stabilizeSubdocs(breaks || [], config?.breaks || []);
+
     if (config) {
       config.name = name;
       config.workingDays = workingDays;
       config.collegeStartTime = collegeStartTime;
       config.collegeEndTime = collegeEndTime;
-      config.periods = periods;
-      config.breaks = breaks;
+      config.periods = stabilizedPeriods;
+      config.breaks = stabilizedBreaks;
       await config.save();
     } else {
       config = await CollegeConfig.create({
@@ -41,8 +71,8 @@ exports.updateCollegeConfig = async (req, res) => {
         workingDays,
         collegeStartTime,
         collegeEndTime,
-        periods,
-        breaks
+        periods: stabilizedPeriods,
+        breaks: stabilizedBreaks,
       });
     }
 

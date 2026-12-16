@@ -3,6 +3,7 @@ const router = express.Router();
 const { spawn } = require('child_process');
 const path = require('path');
 const { buildSchedulerInput } = require('../services/schedulerService');
+const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
 const { protect, authorize } = require('../middleware/authMiddleware');
@@ -101,6 +102,17 @@ router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), a
            });
         }
 
+        // Wire constraintConflictAnalyzer into response diagnostics
+        const conflictAnalysis = constraintConflictAnalyzer.analyze(
+          (schedulerInput.constraints || []).map((c) => ({ ...c, enabled: true }))
+        );
+        if (conflictAnalysis.hasConflicts) {
+          result.diagnostics = result.diagnostics || [];
+          for (const msg of conflictAnalysis.conflicts) {
+            result.diagnostics.push({ code: 'CONSTRAINT_CONFLICT', message: msg });
+          }
+        }
+
         // Persistence if feasible
         if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') {
           const timetable = new Timetable({
@@ -115,10 +127,18 @@ router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), a
             qualityScore: result.statistics?.objectiveValue,
             solverStatistics: result.statistics,
             diagnostics: result.diagnostics || [],
+            configurationSnapshot: schedulerInput.configuration,
+            constraintSnapshot: schedulerInput.constraints || [],
+            generationMetadata: {
+              solverVersion: 'OR-Tools CP-SAT 9.10',
+              ...(schedulerInput.configurationVersion ? { configurationVersion: schedulerInput.configurationVersion } : {}),
+              generationTimestamp: new Date(),
+            },
             createdBy: req.user ? req.user._id : undefined,
           });
           await timetable.save();
           result.timetableId = timetable._id;
+          result.version = timetable.version;
 
           await TimetableAuditLog.create({
             timetableId: timetable._id,
@@ -205,7 +225,10 @@ router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(valid
     const timetable = await Timetable.findById(timetableId).lean();
     if (!timetable) return res.status(404).json({ isValid: false, diagnostics: [{ code: 'TIMETABLE_NOT_FOUND', message: 'Timetable not found' }] });
 
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
     const session = schedulerInput.sessions.find(s => s.id === sessionId);
     if (!session) return res.status(400).json({ isValid: false, diagnostics: [{ code: 'SESSION_NOT_FOUND', message: 'Session not found in context' }] });
 
@@ -261,7 +284,10 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
       return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
     }
 
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
     const session = schedulerInput.sessions.find(s => s.id === sessionId);
     if (!session) return res.status(400).json({ message: 'Session not found' });
 
@@ -369,7 +395,10 @@ router.post('/timetables/:id/request-approval', protect, authorize('ADMIN', 'HOD
     if (!['DRAFT', 'VALIDATED'].includes(timetable.status)) return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
     try {
       validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
     } catch (valErr) {
@@ -410,7 +439,10 @@ router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async
     if (timetable.status !== 'APPROVAL_REQUESTED') return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
     try {
       validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
     } catch (valErr) {
@@ -488,7 +520,10 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
     if (timetable.status !== 'APPROVED') return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
     try {
       validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
     } catch (valErr) {
