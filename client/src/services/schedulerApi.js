@@ -104,6 +104,9 @@ export const schedulerApi = {
 
   validateMove: (data, options = {}) => api.post('/scheduler/validate-move', data, options),
 
+  validateTimetable: (id, expectedVersion) =>
+    api.post(`/scheduler/timetables/${id}/validate`, { expectedVersion }),
+
   moveTimetable: (id, data) => api.put(`/scheduler/timetables/${id}/move`, data),
 
   lockSession: (id, sessionId, locked, expectedVersion) =>

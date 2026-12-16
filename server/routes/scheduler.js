@@ -806,6 +806,98 @@ router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN', 'HOD'),
   }
 });
 
+router.post('/timetables/:id/validate', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { expectedVersion } = req.body || {};
+    const timetable = await Timetable.findById(req.params.id).lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
+    if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
+      return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
+    }
+
+    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+    });
+
+    // 1. Node validator
+    try {
+      validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
+    } catch (valErr) {
+      const clashCodes = new Set(['FACULTY_CONFLICT', 'RESOURCE_CONFLICT', 'DIVISION_CONFLICT', 'BATCH_CONFLICT']);
+      return res.json({
+        isValid: false,
+        nodeValid: false,
+        solverFeasible: false,
+        errors: [{ code: valErr.code || 'VALIDATION_ERROR', message: valErr.message }],
+        needsImpactReport: clashCodes.has(valErr.code),
+      });
+    }
+
+    // 2. Python CP-SAT feasibility pass locking current assignments around other published/fixed timetables
+    const lockedAssignments = (timetable.entries || []).map((e) => ({
+      sessionId: String(e.sessionId),
+      facultyId: String(e.facultyId),
+      resourceId: String(e.resourceId),
+      day: e.day,
+      periodIds: e.periodIds || [e.startPeriodId],
+    }));
+
+    const solverInput = await buildSchedulerInput(timetable.academicContext, {
+      configurationSnapshot: timetable.configurationSnapshot,
+      excludeTimetableId: timetable._id,
+      lockedAssignments,
+    });
+
+    const solverResult = await solverQueue.runQueued((job) => runSolverChildProcess(solverInput, job));
+    if (solverResult.status !== 'OPTIMAL' && solverResult.status !== 'FEASIBLE') {
+      return res.json({
+        isValid: false,
+        nodeValid: true,
+        solverFeasible: false,
+        errors: solverResult.diagnostics || [
+          { code: solverResult.status || 'INFEASIBLE', message: 'Solver feasibility pass failed.' },
+        ],
+        needsImpactReport: true,
+      });
+    }
+
+    const currentVersion = timetable.version !== undefined ? timetable.version : 1;
+    let updated = timetable;
+    if (['DRAFT', 'REJECTED', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(timetable.status)) {
+      updated = await Timetable.findOneAndUpdate(
+        { _id: timetable._id, version: currentVersion },
+        { $set: { status: 'VALIDATED', validatedAt: new Date(), validatedBy: req.user._id }, $inc: { version: 1 } },
+        { returnDocument: 'after' }
+      ).lean();
+      if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
+
+      await TimetableAuditLog.create({
+        timetableId: updated._id,
+        version: updated.version,
+        userId: req.user ? req.user._id : null,
+        action: 'VALIDATED',
+        oldStatus: timetable.status,
+        newStatus: 'VALIDATED',
+      });
+    }
+
+    return res.json({
+      isValid: true,
+      nodeValid: true,
+      solverFeasible: true,
+      errors: [],
+      needsImpactReport: false,
+      timetable: updated,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ message: err.message || 'Validation failed' });
+  }
+});
+
 router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const source = await Timetable.findById(req.params.id);

@@ -142,11 +142,10 @@ const WizardShell = ({
   const setContext = useCallback(
     (updater) => {
       setStepError('');
-      setContextState((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater;
-        schedulePersist(latestRef.current.currentStep, next, latestRef.current.stepData);
-        return next;
-      });
+      const next = typeof updater === 'function' ? updater(latestRef.current.context) : updater;
+      latestRef.current.context = next;
+      setContextState(next);
+      schedulePersist(latestRef.current.currentStep, next, latestRef.current.stepData);
     },
     [schedulePersist]
   );
@@ -154,11 +153,10 @@ const WizardShell = ({
   const setStepData = useCallback(
     (updater) => {
       setStepError('');
-      setStepDataState((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater;
-        schedulePersist(latestRef.current.currentStep, latestRef.current.context, next);
-        return next;
-      });
+      const next = typeof updater === 'function' ? updater(latestRef.current.stepData) : updater;
+      latestRef.current.stepData = next;
+      setStepDataState(next);
+      schedulePersist(latestRef.current.currentStep, latestRef.current.context, next);
     },
     [schedulePersist]
   );
@@ -191,6 +189,7 @@ const WizardShell = ({
           if (!validateStepAt(i)) return false;
         }
       }
+      latestRef.current.currentStep = clamped;
       setCurrentStep(clamped);
       await persistNow(clamped, latestRef.current.context, latestRef.current.stepData);
       return true;
