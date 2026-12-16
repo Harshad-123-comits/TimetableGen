@@ -73,6 +73,7 @@ const departmentUpdateSchema = {
 const divisionCreateSchema = {
   body: z.object({
     name: z.string().trim().min(1, 'Division name is required').max(100),
+    year: z.string().trim().max(50).optional(),
     departmentId: objectIdString,
     semesterId: objectIdString,
     isActive: z.boolean().optional(),
@@ -373,6 +374,19 @@ const rejectTimetableSchema = {
   }),
 };
 
+// --- Wizard Session Schemas ---
+const wizardSessionSaveSchema = {
+  params: z.object({
+    type: z.enum(['WEEKLY', 'UPDATE', 'EXAM', 'weekly', 'update', 'exam']),
+  }),
+  body: z.object({
+    currentStep: z.number().int().min(1).max(20).optional(),
+    context: z.record(z.string(), z.any()).optional(),
+    stepData: z.record(z.string(), z.any()).optional(),
+    status: z.enum(['IN_PROGRESS', 'COMPLETED', 'ABANDONED']).optional(),
+  }),
+};
+
 module.exports = {
   objectIdString,
   registerSchema,
@@ -410,4 +424,5 @@ module.exports = {
   validateMoveSchema,
   moveSessionSchema,
   rejectTimetableSchema,
+  wizardSessionSaveSchema,
 };

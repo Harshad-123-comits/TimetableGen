@@ -1,6 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, Settings, BookOpen, Users, Layers, Shield, Brain, Calendar, LogOut, UserCheck, ListChecks, Building2, Wrench, Tags, Menu, X } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Layers,
+  Calendar,
+  LogOut,
+  UserCheck,
+  ListChecks,
+  Menu,
+  X,
+  Database,
+  RefreshCw,
+  FileSpreadsheet,
+  CheckCircle2,
+  Bell,
+  Clock,
+} from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -22,8 +37,14 @@ import AIConstraintAssistant from './pages/AIConstraintAssistant';
 import Scheduler from './pages/Scheduler';
 import Timetables from './pages/Timetables';
 import Import from './pages/Import';
+import MasterDataHub from './pages/MasterDataHub';
+import WeeklyWizard from './pages/WeeklyWizard';
+import UpdateWizard from './pages/UpdateWizard';
+import ExamWizard from './pages/ExamWizard';
+import Approvals from './pages/Approvals';
+import MyTimetable from './pages/MyTimetable';
+import Notifications from './pages/Notifications';
 
-// Page Transition Wrapper
 const PageWrapper = ({ children }) => {
   return (
     <motion.div
@@ -37,7 +58,6 @@ const PageWrapper = ({ children }) => {
   );
 };
 
-// Animated Routes Component
 const AnimatedRoutes = () => {
   const location = useLocation();
   return (
@@ -52,6 +72,14 @@ const AnimatedRoutes = () => {
           }
         />
         <Route
+          path="/master-data"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><MasterDataHub /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/import"
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
@@ -60,18 +88,66 @@ const AnimatedRoutes = () => {
           }
         />
         <Route
-          path="/scheduler"
-          element={
-            <ProtectedRoute>
-              <PageWrapper><Scheduler /></PageWrapper>
-            </ProtectedRoute>
-          }
-        />
-        <Route
           path="/timetables"
           element={
             <ProtectedRoute>
               <PageWrapper><Timetables /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/timetables/weekly/new"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><WeeklyWizard /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/timetables/update"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><UpdateWizard /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/timetables/exam/new"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><ExamWizard /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/approvals"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><Approvals /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/my-timetable"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD', 'FACULTY']}>
+              <PageWrapper><MyTimetable /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <ProtectedRoute>
+              <PageWrapper><Notifications /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/scheduler"
+          element={
+            <ProtectedRoute>
+              <PageWrapper><Scheduler /></PageWrapper>
             </ProtectedRoute>
           }
         />
@@ -169,14 +245,29 @@ const AnimatedRoutes = () => {
   );
 };
 
+const NavLinkItem = ({ to, icon: Icon, label, active }) => (
+  <Link
+    to={to}
+    className={`flex items-center px-3 py-2.5 rounded-lg transition-all group ${
+      active
+        ? 'text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 font-semibold'
+        : 'text-slate-300 hover:text-white hover:bg-white/5 border border-transparent font-medium'
+    }`}
+  >
+    <Icon className={`w-4 h-4 mr-3 shrink-0 ${active ? 'text-indigo-300' : 'text-slate-400 group-hover:text-indigo-400'}`} />
+    <span className="text-sm truncate">{label}</span>
+  </Link>
+);
+
 export const AppShell = () => {
   const { user, role, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const isAdminOrHod = role === 'ADMIN' || role === 'HOD';
   const isAdmin = role === 'ADMIN';
+  const isHod = role === 'HOD';
+  const isAdminOrHod = isAdmin || isHod;
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -224,7 +315,7 @@ export const AppShell = () => {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Grouped Sidebar */}
       {isAuthenticated && (
         <aside
           aria-label="Primary navigation"
@@ -232,7 +323,7 @@ export const AppShell = () => {
             mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           }`}
         >
-          <div className="p-6">
+          <div className="p-6 pb-4">
             <h1 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-indigo-400 to-cyan-400">
               TimetableGen
             </h1>
@@ -245,85 +336,124 @@ export const AppShell = () => {
               </div>
             )}
           </div>
-          <nav className="mt-2 flex-1 overflow-y-auto space-y-1 px-3 custom-scrollbar">
-            <Link to="/" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-              <LayoutDashboard className="w-5 h-5 mr-3 group-hover:text-indigo-400 transition-colors" />
-              <span className="font-medium text-sm">Dashboard</span>
-            </Link>
 
-            {isAdminOrHod && (
-              <Link to="/import" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-                <Layers className="w-5 h-5 mr-3 group-hover:text-indigo-400 transition-colors" />
-                <span className="font-medium text-sm">Import Legacy</span>
-              </Link>
-            )}
+          <nav className="mt-1 flex-1 overflow-y-auto space-y-1 px-3 custom-scrollbar pb-4">
+            <NavLinkItem
+              to="/"
+              icon={LayoutDashboard}
+              label="Dashboard"
+              active={location.pathname === '/'}
+            />
 
-            <Link to="/scheduler" className="flex items-center px-3 py-2.5 rounded-lg text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 transition-all group border border-indigo-500/20">
-              <Calendar className="w-5 h-5 mr-3 group-hover:text-indigo-300 transition-colors" />
-              <span className="font-semibold text-sm">{isAdminOrHod ? 'Generate Timetable' : 'View Timetables'}</span>
-            </Link>
-
-            <Link to="/timetables" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-              <ListChecks className="w-5 h-5 mr-3 group-hover:text-indigo-400 transition-colors" />
-              <span className="font-medium text-sm">All Timetables</span>
-            </Link>
-
+            {/* Setup (Master Data) */}
             {isAdminOrHod && (
               <>
-                <div className="px-3 pt-6 pb-2 text-xs font-bold text-slate-400 uppercase tracking-wider">Configuration</div>
-                <Link to="/college-config" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <Settings className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">College Setup</span>
-                </Link>
-                <Link to="/academic-hierarchy" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <BookOpen className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">Academic Config</span>
-                </Link>
-                <Link to="/subjects" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <Layers className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">Subjects & Sessions</span>
-                </Link>
-                <Link to="/resources" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <Building2 className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">Rooms & Labs</span>
-                </Link>
-                <Link to="/resource-types" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <Tags className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">Resource Types</span>
-                </Link>
-                <Link to="/equipment" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
-                  <Wrench className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-                  <span className="font-medium text-sm">Equipment</span>
-                </Link>
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Setup
+                </div>
+                <NavLinkItem
+                  to="/master-data"
+                  icon={Database}
+                  label={isHod ? 'Master Data (View)' : 'Master Data'}
+                  active={location.pathname === '/master-data'}
+                />
               </>
             )}
 
-            <Link to="/faculty" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-              <Users className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
-              <span className="font-medium text-sm">{isAdminOrHod ? 'Faculty Manager' : 'My Profile & Availability'}</span>
-            </Link>
-
-            {isAdminOrHod && (
-              <>
-                <div className="px-3 pt-6 pb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">Rules & AI</div>
-                <Link to="/constraints" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-                  <Shield className="w-5 h-5 mr-3 group-hover:text-purple-400 transition-colors" />
-                  <span className="font-medium text-sm">Constraint Manager</span>
-                </Link>
-                <Link to="/constraints/ai" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-                  <Brain className="w-5 h-5 mr-3 group-hover:text-purple-400 transition-colors" />
-                  <span className="font-medium text-sm">AI Assistant</span>
-                </Link>
-              </>
-            )}
-
+            {/* Import (ADMIN) */}
             {isAdmin && (
               <>
-                <div className="px-3 pt-6 pb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">Administration</div>
-                <Link to="/users" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
-                  <UserCheck className="w-5 h-5 mr-3 group-hover:text-indigo-400 transition-colors" />
-                  <span className="font-medium text-sm">User Management</span>
-                </Link>
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Import
+                </div>
+                <NavLinkItem
+                  to="/import"
+                  icon={Layers}
+                  label="Import Existing"
+                  active={location.pathname === '/import'}
+                />
+              </>
+            )}
+
+            {/* Timetables (ADMIN & HOD) */}
+            {isAdminOrHod ? (
+              <>
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Timetables
+                </div>
+                <NavLinkItem
+                  to="/timetables/weekly/new"
+                  icon={Calendar}
+                  label="Weekly Timetable"
+                  active={location.pathname.startsWith('/timetables/weekly')}
+                />
+                <NavLinkItem
+                  to="/timetables/update"
+                  icon={RefreshCw}
+                  label="Update Existing"
+                  active={location.pathname.startsWith('/timetables/update')}
+                />
+                <NavLinkItem
+                  to="/timetables/exam/new"
+                  icon={FileSpreadsheet}
+                  label="Exam Timetable"
+                  active={location.pathname.startsWith('/timetables/exam')}
+                />
+                <NavLinkItem
+                  to="/timetables"
+                  icon={ListChecks}
+                  label="All Timetables"
+                  active={location.pathname === '/timetables'}
+                />
+
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Approvals
+                </div>
+                <NavLinkItem
+                  to="/approvals"
+                  icon={CheckCircle2}
+                  label="Approvals"
+                  active={location.pathname === '/approvals'}
+                />
+              </>
+            ) : (
+              <>
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Schedule
+                </div>
+                <NavLinkItem
+                  to="/my-timetable"
+                  icon={Calendar}
+                  label="My Timetable"
+                  active={location.pathname === '/my-timetable'}
+                />
+                <NavLinkItem
+                  to="/notifications"
+                  icon={Bell}
+                  label="Notifications"
+                  active={location.pathname === '/notifications'}
+                />
+                <NavLinkItem
+                  to="/faculty/availability"
+                  icon={Clock}
+                  label="My Availability"
+                  active={location.pathname === '/faculty/availability'}
+                />
+              </>
+            )}
+
+            {/* Admin */}
+            {isAdmin && (
+              <>
+                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Admin
+                </div>
+                <NavLinkItem
+                  to="/users"
+                  icon={UserCheck}
+                  label="User Management"
+                  active={location.pathname === '/users'}
+                />
               </>
             )}
           </nav>

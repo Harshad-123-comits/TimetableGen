@@ -7,10 +7,20 @@ const { Subject } = require('../models/Subject');
 const Resource = require('../models/Resource');
 const Constraint = require('../models/Constraint');
 const Timetable = require('../models/Timetable');
+const WizardSession = require('../models/WizardSession');
+const { resolveUserDepartmentIds } = require('../utils/departmentScope');
+
+const TIMETABLE_POPULATE = [
+  { path: 'academicContext.semesterId', select: 'name' },
+  { path: 'academicContext.departmentId', select: 'name code' },
+  { path: 'academicContext.divisionIds', select: 'name year' },
+];
 
 router.get('/summary', protect, async (req, res, next) => {
   try {
-    const isFaculty = req.user && req.user.role === 'FACULTY';
+    const role = req.user?.role;
+    const isFaculty = role === 'FACULTY';
+    const isHod = role === 'HOD';
 
     const timetableFilter = isFaculty
       ? {
@@ -18,6 +28,22 @@ router.get('/summary', protect, async (req, res, next) => {
           ...(req.user.facultyId ? { 'entries.facultyId': req.user.facultyId } : { _id: null }),
         }
       : {};
+
+    let approvalFilter = { status: 'APPROVAL_REQUESTED' };
+    if (isHod && req.user.department) {
+      const deptIds = await resolveUserDepartmentIds(req.user.department);
+      approvalFilter = {
+        status: 'APPROVAL_REQUESTED',
+        'academicContext.departmentId': { $in: deptIds },
+      };
+    }
+
+    const draftStatuses = ['DRAFT', 'OPTIMAL', 'FEASIBLE', 'VALIDATED', 'REJECTED'];
+    const myDraftFilter = isFaculty
+      ? { _id: null }
+      : role === 'ADMIN'
+        ? { status: { $in: draftStatuses } }
+        : { status: { $in: draftStatuses }, createdBy: req.user._id };
 
     const [
       departments,
@@ -30,6 +56,10 @@ router.get('/summary', protect, async (req, res, next) => {
       totalTimetables,
       publishedTimetables,
       latestTimetables,
+      pendingApprovals,
+      myDrafts,
+      latestPublished,
+      activeWizardSessions,
     ] = await Promise.all([
       Department.countDocuments({ isActive: true }),
       Semester.countDocuments({ isActive: true }),
@@ -44,10 +74,34 @@ router.get('/summary', protect, async (req, res, next) => {
         .sort({ updatedAt: -1 })
         .limit(5)
         .select('status version academicContext qualityScore createdAt updatedAt')
-        .populate('academicContext.semesterId', 'name')
-        .populate('academicContext.departmentId', 'name code')
-        .populate('academicContext.divisionIds', 'name')
+        .populate(TIMETABLE_POPULATE)
         .lean(),
+      isFaculty
+        ? Promise.resolve([])
+        : Timetable.find(approvalFilter)
+            .sort({ approvalRequestedAt: -1, updatedAt: -1 })
+            .limit(10)
+            .select('status version academicContext approvalRequestedAt createdBy updatedAt')
+            .populate(TIMETABLE_POPULATE)
+            .lean(),
+      Timetable.find(myDraftFilter)
+        .sort({ updatedAt: -1 })
+        .limit(5)
+        .select('status version academicContext rejectionReason updatedAt')
+        .populate(TIMETABLE_POPULATE)
+        .lean(),
+      Timetable.find({ ...timetableFilter, status: 'PUBLISHED' })
+        .sort({ publishedAt: -1, updatedAt: -1 })
+        .limit(5)
+        .select('status version academicContext publishedAt qualityScore updatedAt')
+        .populate(TIMETABLE_POPULATE)
+        .lean(),
+      isFaculty
+        ? Promise.resolve([])
+        : WizardSession.find({ userId: req.user._id, status: 'IN_PROGRESS' })
+            .sort({ updatedAt: -1 })
+            .select('type currentStep updatedAt context')
+            .lean(),
     ]);
 
     return res.json({
@@ -61,8 +115,14 @@ router.get('/summary', protect, async (req, res, next) => {
         constraints,
         timetables: totalTimetables,
         publishedTimetables,
+        pendingApprovals: pendingApprovals.length,
+        myDrafts: myDrafts.length,
       },
       latestTimetables,
+      pendingApprovals,
+      myDrafts,
+      latestPublished,
+      activeWizardSessions,
     });
   } catch (error) {
     return next(error);

@@ -58,7 +58,8 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
 
     expect(localStorage.getItem('token')).toBe('jwt-access-token');
     expect(screen.getByText('User Management')).toBeInTheDocument();
-    expect(screen.getByText('College Setup')).toBeInTheDocument();
+    expect(screen.getAllByText('Master Data').length).toBeGreaterThan(0);
+    expect(screen.getByText('Weekly Timetable')).toBeInTheDocument();
 
     // Logout works cleanly
     fireEvent.click(screen.getByRole('button', { name: /Logout/i }));
@@ -93,10 +94,11 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
       expect(screen.getByText('Prof. Sharma')).toBeInTheDocument();
     });
 
-    expect(screen.getAllByText('View Timetables').length).toBeGreaterThan(0);
-    expect(screen.queryByText('College Setup')).not.toBeInTheDocument();
+    expect(screen.getAllByText('My Timetable').length).toBeGreaterThan(0);
+    expect(screen.getByText('Notifications')).toBeInTheDocument();
+    expect(screen.queryByText('Master Data')).not.toBeInTheDocument();
     expect(screen.queryByText('User Management')).not.toBeInTheDocument();
-    expect(screen.queryByText('Import Legacy')).not.toBeInTheDocument();
+    expect(screen.queryByText('Import Existing')).not.toBeInTheDocument();
   });
 
   it('redirects to /login when an API call returns 401 and refresh fails', async () => {

@@ -21,6 +21,7 @@ const DepartmentSchema = new mongoose.Schema({
 
 const DivisionSchema = new mongoose.Schema({
   name: { type: String, required: true }, // e.g., 'Division A'
+  year: { type: String, trim: true }, // e.g., '1st Year', '2nd Year', '3rd Year', '4th Year'
   departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
   semesterId: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester', required: true },
   isActive: { type: Boolean, default: true }
