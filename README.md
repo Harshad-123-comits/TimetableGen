@@ -1,101 +1,156 @@
 # College Timetable Generator
 
-A full-stack algorithmic scheduling system for academic institutions. Uses React, Node.js, MongoDB, and Python (Google OR-Tools) to resolve hard and soft constraints and generate conflict-free academic timetables.
+A full-stack algorithmic scheduling platform for academic institutions built with **React 19 + Vite + Tailwind**, **Express 5 + Mongoose**, and a **Python Google OR-Tools CP-SAT** constraint solver.
 
 ## Architecture
 
 ```text
-React Frontend (SPA) 
-      ↓
-Node.js Express API (Auth, Lifecycle, Validation)
-      ↓
-Python OR-Tools CP-SAT (Constraint Solver)
-      ↓
-MongoDB (Data Persistence)
+React Frontend (Vite SPA / Nginx)
+      │  HTTPS / REST + JWT + Optimistic Locking
+      ▼
+Express 5 API Server (Node.js 20)
+  ├── Auth (bcryptjs + 15m JWT + rotated refresh tokens + RBAC)
+  ├── Validation & Security (Zod, Express 5 NoSQL sanitizer, Pino + Request IDs, Rate Limits)
+  ├── Bounded Solver Queue (async jobs: POST /jobs, GET /jobs/:id, POST /jobs/:id/cancel)
+  └── Hardened Node Validator & Analytics/Export Services (CSV / PDF)
+      │  Child Process (`PYTHON_EXECUTABLE`, stdin/stdout JSON)
+      ▼
+Python OR-Tools CP-SAT Solver (`scheduler/main.py`)
+  └── Pre-indexed candidate generator, hard/soft constraints, batch labs, conflict diagnostics
+      │
+      ▼
+MongoDB (Indexed collections + Timetable configuration snapshots + Audit logs)
 ```
 
-## Features
+## Roles & Permissions
 
-- **Entity Management**: CRUD for Faculties, Subjects, Resources, and Sessions.
-- **Rule Engine**: Define Hard & Soft constraints dynamically.
-- **Timetable Lifecycle**: Generates drafts, validates moves, and provides approval workflows.
-- **AI OCR Import**: Google Vision OCR + Gemini Pro structured entity extraction to import existing timetables.
-- **Analytics & Exports**: Exact period duration workload tracking, CSV, and PDF exports.
-- **Role-Based Auth**: ADMIN, HOD, and FACULTY roles.
+| Role | Capabilities |
+| :--- | :--- |
+| **ADMIN** | Full system access: user management (`/users`, `/api/auth/register`), college & academic configuration, faculty/subject/resource CRUD, constraints, timetable generation, editing/drag-and-drop, approval, publishing, exports. |
+| **HOD** | Department/scheduling management: college & academic configuration, faculty/subject/resource CRUD, constraints, OCR import, timetable generation, editing/drag-and-drop, requesting approval, approving/publishing, exports. |
+| **FACULTY** | Read-only access to timetables and published schedules, plus viewing and updating their own faculty availability and leave records. |
 
 ## Local Development Setup
 
 ### Prerequisites
-- Node.js v18+
-- Python 3.10+
-- MongoDB 6.0+ running locally or remotely
-- Google Cloud credentials for Vision OCR (Optional for OCR)
-- Gemini API Key (Optional for OCR parsing)
+- **Node.js** v20+
+- **Python** 3.10+ (for the CP-SAT solver)
+- **MongoDB** 7.0+ running locally or remotely
+- Optional (for OCR/AI features): **Gemini API Key** (`GEMINI_API_KEY`), **Google Cloud Vision** credentials (`GOOGLE_APPLICATION_CREDENTIALS`), **`GCS_BUCKET_NAME`** or local **`pdftoppm`** (`poppler-utils`) for PDF OCR
 
-### 1. Database
-Ensure MongoDB is running locally on port 27017, or configure `MONGODB_URI` in `.env`.
+### 1. Clone & Configure Environment Variables
+Copy `.env.example` to `.env` in the repository root and configure values:
 
-### 2. Backend & Solver
-```bash
-# Install node dependencies
-cd server
-npm install
-
-# Setup python environment
-cd ../scheduler
-python -m venv venv
-source venv/bin/activate # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-### 3. Environment Variables
-Create a `.env` in the root directory (refer to `.env.example`).
 ```env
 NODE_ENV=development
 PORT=5000
 MONGODB_URI=mongodb://localhost:27017/timetable
-JWT_SECRET=your_super_secret_jwt
-CLIENT_URL=http://localhost:3000
-GEMINI_API_KEY=your_gemini_key
+JWT_SECRET=replace_with_a_strong_random_secret_at_least_32_chars
+JWT_EXPIRES_IN=15m
+JWT_REFRESH_DAYS=7
+CLIENT_URL=http://localhost:5173
+MAX_CONCURRENT_SOLVES=2
+LOG_LEVEL=info
+
+# Optional: Explicit Python binary path (defaults to scheduler/venv)
+# PYTHON_EXECUTABLE=/path/to/scheduler/venv/bin/python
+
+# Optional: Legacy Timetable OCR + AI Assistant
+GEMINI_API_KEY=your_gemini_api_key_here
+# GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+# GCS_BUCKET_NAME=your-gcs-bucket-for-pdf-ocr
+
+# Docker Compose MongoDB Credentials
+MONGO_INITDB_ROOT_USERNAME=timetable_app
+MONGO_INITDB_ROOT_PASSWORD=replace_with_strong_mongo_password
 ```
 
-### 4. Frontend
+> Note: In production (`NODE_ENV=production`), startup fails immediately if `JWT_SECRET` is missing, weak, or a placeholder.
+
+### 2. Install Backend & Python Solver Dependencies
 ```bash
+# Node API
+cd server
+npm install
+
+# Python OR-Tools solver
+cd ../scheduler
+python -m venv venv
+# Windows: venv\Scripts\activate
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 3. Seed Initial Data
+Use the included seed scripts in `server/`:
+
+- **First ADMIN account only:**
+  ```bash
+  cd server
+  npm run seed:admin
+  ```
+- **Complete working Demo College** (config, years, semesters, departments, 2 divisions, 4 batches, rooms, labs, equipment, 6 faculty + availability, subjects, sessions, constraints, plus `ADMIN`, `HOD`, and `FACULTY` logins):
+  ```bash
+  cd server
+  npm run seed:demo
+  ```
+  Override default seeded passwords with `SEED_ADMIN_PASSWORD` / `SEED_DEFAULT_PASSWORD` before running if desired. Wait until after seeding before generating your first timetable in 2 clicks.
+
+### 4. Start Development Servers
+```bash
+# Terminal 1: Backend API (default http://localhost:5000)
+cd server
+npm run dev
+
+# Terminal 2: Frontend Vite dev server (default http://localhost:5173)
 cd client
 npm install
-npm start
-```
-
-### 5. Start Backend Services
-```bash
-cd server
 npm run dev
 ```
 
-## Production Deployment (Docker)
+Vite runs on `http://localhost:5173`, so keep `CLIENT_URL=http://localhost:5173` (or a comma-separated list of allowed origins) in `.env` during local development.
 
-The provided `docker-compose.yml` fully orchestrates the Frontend, Backend API, Scheduler, and MongoDB.
+## Production Deployment (Docker Compose)
+
+Docker Compose starts authenticated MongoDB (not exposed on a public host port), the Express API + Python OR-Tools container (`server/Dockerfile`), and the Nginx-served Vite frontend (`client/Dockerfile` + `client/nginx.conf`):
 
 ```bash
-docker-compose up --build -d
+# Ensure .env sets strong JWT_SECRET, MONGO_INITDB_ROOT_USERNAME, MONGO_INITDB_ROOT_PASSWORD
+docker compose up --build -d
 ```
 
-- **Frontend**: Runs on port `80` (served via Nginx).
-- **Backend API**: Runs on port `5000` (Node server handling Python sub-processes).
-- **MongoDB**: Runs on port `27017` with persisted volume.
+- **Frontend**: `http://localhost` (port `80`, proxies `/api` to the backend with gzip compression, cache control, and security headers).
+- **Backend Health Check**: `GET /api/health` checks both MongoDB connectivity (`database: "connected"`) and Python OR-Tools solver readiness (`solver: "available"`), returning `503` if either dependency is degraded.
+- **Persistent Volumes**: `mongo_data` (database storage) and `api_logs` (Pino logs).
 
-## Testing
+## Testing & Linting
 
-Backend unit and integration tests (including solver pipeline):
 ```bash
+# Server unit, integration, and scripted E2E acceptance tests (Jest + Supertest + mongodb-memory-server)
 cd server
 npm test
+
+# Client unit & UI tests (Vitest + Testing Library + MSW)
+cd client
+npm test
+
+# Client build and linter
+cd client
+npm run build
+npx oxlint
+
+# Python CP-SAT solver tests (Pytest)
+cd ..
+# Using your venv Python executable:
+scheduler/venv/Scripts/python.exe -m pytest scheduler/   # Windows
+# scheduler/venv/bin/python -m pytest scheduler/          # Linux/macOS
 ```
 
-## Security
+## Troubleshooting
 
-- Protected via JSON Web Tokens (JWT).
-- Input sanitized against NoSQL injection via `express-mongo-sanitize`.
-- DoS protection applied via `express-rate-limit`.
-- Security headers set via `helmet`.
-- Graceful shutdown handles `SIGTERM/SIGINT` terminating child python processes safely.
+- **Solver unavailable / `/api/health` returns 503**: Ensure `scheduler/venv` exists and has `ortools` + `pydantic` installed, or set `PYTHON_EXECUTABLE` in `.env` to your Python binary.
+- **401 Unauthorized loops**: Check that `JWT_SECRET` is configured and stable across server restarts, and verify your system clock matches token expiry.
+- **409 Conflict (`TIMETABLE_CHANGED`) when dragging sessions or approving**: Another user or tab updated the timetable version; click **Reload** in the conflict banner to fetch the latest version before re-applying changes.
+- **429 Too Many Requests**: Auth routes allow 20 requests/15 min and solver generation allows 10 runs/15 min (keyed by authenticated user); wait for the duration shown in the `Retry-After` toast notice.
+- **PDF OCR fails without Cloud Storage**: Google Vision async PDF OCR uses `GCS_BUCKET_NAME` when configured; otherwise it automatically falls back to local `pdftoppm` rendering if `poppler-utils` is installed on the host/container.
+- **Solver returns `INFEASIBLE`**: Review the structured conflict diagnostics surfaced below the scheduler grid (e.g., excessive faculty consecutive limits, insufficient lab workstations, or conflicting active rules).
