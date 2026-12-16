@@ -22,4 +22,14 @@ async function resolveUserDepartmentIds(departmentValue) {
   return depts.map((d) => d._id);
 }
 
-module.exports = { resolveUserDepartmentIds };
+async function canUserApproveDepartment(user, targetDepartmentId) {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (user.role !== 'HOD') return false;
+  if (!targetDepartmentId) return false;
+  const allowedIds = await resolveUserDepartmentIds(user.department);
+  if (allowedIds.length === 0) return false;
+  return allowedIds.some((id) => String(id) === String(targetDepartmentId));
+}
+
+module.exports = { resolveUserDepartmentIds, canUserApproveDepartment };

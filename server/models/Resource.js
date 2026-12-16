@@ -15,6 +15,7 @@ const ResourceSchema = new mongoose.Schema({
     required: true 
   },
   capacity: { type: Number, required: true },
+  examSeatingCapacity: { type: Number },
   departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department' },
   availability: [ResourceAvailabilitySchema],
   equipmentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Equipment' }],
