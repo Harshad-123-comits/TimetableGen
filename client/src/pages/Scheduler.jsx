@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { schedulerApi } from '../services/schedulerApi';
+import { configApi, academicApi, subjectApi, facultyApi, resourceApi } from '../services/entityApi';
 import { Calendar, Play, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { DraggableSession } from '../components/Scheduler/DraggableSession';
@@ -24,6 +25,7 @@ const Scheduler = () => {
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [auditLogs, setAuditLogs] = useState(null);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [error, setError] = useState(null);
 
@@ -39,35 +41,33 @@ const Scheduler = () => {
 
   const fetchData = async () => {
     try {
-      const [confRes, semRes, divRes, subRes, facRes, resRes, batRes] = await Promise.all([
-        fetch('/api/config'),
-        fetch('/api/academic/semesters'),
-        fetch('/api/academic/divisions'),
-        fetch('/api/subject'),
-        fetch('/api/faculty'),
-        fetch('/api/resources'),
-        fetch('/api/academic/batches')
+      const [confData, semData, divData, subData, facData, resData, batData] = await Promise.all([
+        configApi.getConfig(),
+        academicApi.getSemesters(),
+        academicApi.getDivisions(),
+        subjectApi.getSubjects(),
+        facultyApi.getFaculty(),
+        resourceApi.getResources(),
+        academicApi.getBatches(),
       ]);
-      console.log("PROMISE ALL RESOLVED");
 
-      setConfig(await confRes.json());
-      console.log("CONFIG SET");
-      setSemesters(await semRes.json());
-      console.log("SEMESTERS SET");
-      setDivisions(await divRes.json());
-      setSubjects(await subRes.json());
-      setFaculty(await facRes.json());
-      setResources(await resRes.json());
-      setBatches(await batRes.json());
-      console.log("ALL SET");
+      setConfig(confData);
+      setSemesters(Array.isArray(semData) ? semData : []);
+      setDivisions(Array.isArray(divData) ? divData : []);
+      setSubjects(Array.isArray(subData) ? subData : []);
+      setFaculty(Array.isArray(facData) ? facData : []);
+      setResources(Array.isArray(resData) ? resData : []);
+      setBatches(Array.isArray(batData) ? batData : []);
     } catch (err) {
-      console.log('Error fetching baseline data:', err);
+      toast.error(err.message || 'Failed to load scheduler data');
     }
   };
 
   const handleGenerate = async () => {
     if (!selectedSemester || !selectedDivision) {
-      alert("Please select Semester and Division");
+      const msg = 'Please select Semester and Division';
+      toast.error(msg);
+      setError({ message: msg });
       return;
     }
     
@@ -172,7 +172,7 @@ const Scheduler = () => {
               {days.map(day => (
                 <tr key={day}>
                   <td className="border border-gray-700 bg-gray-800 font-bold p-3 w-32">{day}</td>
-                  {periods.map((p, index) => {
+                  {periods.map((p) => {
                     const cellId = `${day}-${p.id || p.name}`;
                     const cellEntries = result.timetable.filter(e => e.day === day && e.startPeriodId === (p.id || p.name));
                     const spanEntry = result.timetable.find(e => e.day === day && e.periodIds.includes(p.id || p.name) && e.startPeriodId !== (p.id || p.name));
@@ -357,8 +357,8 @@ const Scheduler = () => {
                 <button onClick={async () => {
                   try {
                     const logs = await schedulerApi.getAuditLogs(result.timetableId);
-                    alert(logs.map(l => `${new Date(l.timestamp).toLocaleString()} - ${l.action} (${l.oldStatus || ''} -> ${l.newStatus || ''})`).join('\n'));
-                  } catch (e) { alert("Failed to fetch logs"); }
+                    setAuditLogs(Array.isArray(logs) ? logs : []);
+                  } catch (e) { toast.error(e.message || 'Failed to fetch audit logs'); }
                 }} className="bg-gray-700 hover:bg-gray-600 border border-gray-600 text-white px-4 py-2 rounded text-sm font-bold">
                   View Audit Log
                 </button>
@@ -376,7 +376,7 @@ const Scheduler = () => {
                     const data = await schedulerApi.getTimetableAnalytics(result.timetableId);
                     setAnalyticsData(data);
                     setShowAnalytics(true);
-                  } catch (e) { alert("Failed to fetch analytics"); }
+                  } catch (e) { toast.error(e.message || 'Failed to fetch analytics'); }
                 }} className="bg-teal-600 hover:bg-teal-500 text-white px-4 py-2 rounded text-sm font-bold">
                   Analytics
                 </button>
@@ -472,6 +472,33 @@ const Scheduler = () => {
               </table>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Audit Log Modal */}
+      {auditLogs && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-gray-800 border border-gray-600 rounded-xl max-w-2xl w-full max-h-[80vh] overflow-auto p-6">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold text-white">Audit Trail</h2>
+              <button onClick={() => setAuditLogs(null)} className="text-gray-400 hover:text-white">&times; Close</button>
+            </div>
+            {auditLogs.length === 0 ? (
+              <p className="text-gray-400 text-sm">No audit logs recorded yet.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {auditLogs.map((l, idx) => (
+                  <li key={l._id || idx} className="bg-gray-900/70 border border-gray-700 rounded p-3 flex justify-between">
+                    <div>
+                      <span className="font-semibold text-indigo-300">{l.action}</span>
+                      <span className="text-gray-400 ml-2">({l.oldStatus || 'NONE'} &rarr; {l.newStatus || 'NONE'})</span>
+                    </div>
+                    <span className="text-xs text-gray-500">{new Date(l.timestamp).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}

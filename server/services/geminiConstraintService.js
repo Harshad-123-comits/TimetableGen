@@ -1,5 +1,6 @@
 const { GoogleGenAI } = require('@google/genai');
-const Faculty = require('../models/Faculty');
+const FacultyModule = require('../models/Faculty');
+const Faculty = FacultyModule.Faculty || FacultyModule;
 // Import registry to get valid codes for the schema
 const { registry } = require('./constraintRegistry');
 

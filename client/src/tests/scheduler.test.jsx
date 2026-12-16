@@ -48,11 +48,10 @@ describe('Scheduler Frontend Tests', () => {
   it('should show error if context is missing on generate', async () => {
     render(<MemoryRouter><Scheduler /></MemoryRouter>);
     await waitFor(() => { expect(screen.getByText('Semester 1')).toBeInTheDocument(); });
-    
-    window.alert = vi.fn();
+
     fireEvent.click(screen.getByText(/Generate Timetable/i));
-    
-    expect(window.alert).toHaveBeenCalledWith("Please select Semester and Division");
+
+    expect(screen.getByText('Please select Semester and Division')).toBeInTheDocument();
   });
 
   it('should trigger generation and show loading state', async () => {

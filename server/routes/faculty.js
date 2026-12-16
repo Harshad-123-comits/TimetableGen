@@ -4,6 +4,7 @@ const {
   getFaculties,
   createFaculty,
   updateFaculty,
+  deleteFaculty,
   getAvailability,
   updateAvailability,
   getLeaves,
@@ -21,6 +22,7 @@ const {
 router.get('/', protect, getFaculties);
 router.post('/', protect, authorize('ADMIN', 'HOD'), validate(facultyCreateSchema), createFaculty);
 router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(facultyUpdateSchema), updateFaculty);
+router.delete('/:id', protect, authorize('ADMIN', 'HOD'), deleteFaculty);
 
 router.get('/:id/availability', protect, getAvailability);
 router.put('/:id/availability', protect, authorize('ADMIN', 'HOD'), validate(facultyAvailabilitySchema), updateAvailability);

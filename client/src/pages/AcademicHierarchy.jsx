@@ -3,88 +3,88 @@ import toast from 'react-hot-toast';
 import Modal from '../components/common/Modal';
 import { academicApi } from '../services/entityApi';
 
+const unwrapList = (res) => (Array.isArray(res) ? res : res?.data || []);
+
 const AcademicHierarchy = () => {
   const [loading, setLoading] = useState(true);
   const [hierarchy, setHierarchy] = useState([]);
   const [activeYear, setActiveYear] = useState(null);
   const [years, setYears] = useState([]);
 
-  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalConfig, setModalConfig] = useState({ type: '', parent: null });
+  const [modalConfig, setModalConfig] = useState({ type: '', parent: null, editingNode: null });
   const [formData, setFormData] = useState({});
 
   const fetchData = async (currentYearId = null) => {
     try {
       setLoading(true);
       const yearsRes = await academicApi.getYears();
-      const allYears = yearsRes.data || [];
+      const allYears = unwrapList(yearsRes);
       setYears(allYears);
 
-      let yearId = currentYearId;
-      if (!yearId && allYears.length > 0) {
-        yearId = allYears[0]._id;
-        setActiveYear(allYears[0]);
-      }
+      let yearObj = currentYearId
+        ? allYears.find((y) => y._id === currentYearId) || allYears[0]
+        : allYears[0];
+      setActiveYear(yearObj || null);
 
-      if (!yearId) {
+      if (!yearObj) {
+        setHierarchy([]);
         setLoading(false);
-        // Prompt to create year if none exist
-        openModal('AcademicYear');
         return;
       }
 
       const [deptRes, semRes, divRes, batchRes] = await Promise.all([
         academicApi.getDepartments(),
-        academicApi.getSemesters(yearId),
+        academicApi.getSemesters(yearObj._id),
         academicApi.getDivisions(),
-        academicApi.getBatches()
+        academicApi.getBatches(),
       ]);
 
-      const departments = deptRes.data || [];
-      const semesters = semRes.data || [];
-      const divisions = divRes.data || [];
-      const batches = batchRes.data || [];
+      const departments = unwrapList(deptRes);
+      const semesters = unwrapList(semRes);
+      const divisions = unwrapList(divRes);
+      const batches = unwrapList(batchRes);
 
-      // Build Tree
-      const tree = departments.map(dept => ({
+      const tree = departments.map((dept) => ({
         ...dept,
         id: dept._id,
+        realId: dept._id,
         type: 'Department',
-        children: semesters.map(sem => ({
+        children: semesters.map((sem) => ({
           ...sem,
           id: `${dept._id}-${sem._id}`,
           realId: sem._id,
           type: 'Semester',
           deptId: dept._id,
           children: divisions
-            .filter(div => {
-              const dId = div.department?._id || div.department;
-              const sId = div.semester?._id || div.semester;
+            .filter((div) => {
+              const dId = div.departmentId?._id || div.departmentId || div.department?._id || div.department;
+              const sId = div.semesterId?._id || div.semesterId || div.semester?._id || div.semester;
               return dId === dept._id && sId === sem._id;
             })
-            .map(div => ({
+            .map((div) => ({
               ...div,
               id: div._id,
+              realId: div._id,
               type: 'Division',
               children: batches
-                .filter(b => {
-                  const divId = b.division?._id || b.division;
+                .filter((b) => {
+                  const divId = b.divisionId?._id || b.divisionId || b.division?._id || b.division;
                   return divId === div._id;
                 })
-                .map(b => ({
+                .map((b) => ({
                   ...b,
                   id: b._id,
-                  type: 'Batch'
-                }))
-            }))
-        }))
+                  realId: b._id,
+                  type: 'Batch',
+                })),
+            })),
+        })),
       }));
 
       setHierarchy(tree);
     } catch (error) {
-      toast.error('Failed to fetch hierarchy data');
-      console.error(error);
+      toast.error(error.message || 'Failed to fetch hierarchy data');
     } finally {
       setLoading(false);
     }
@@ -94,9 +94,13 @@ const AcademicHierarchy = () => {
     fetchData();
   }, []);
 
-  const openModal = (type, parent = null) => {
-    setModalConfig({ type, parent });
-    setFormData({});
+  const openModal = (type, parent = null, editingNode = null) => {
+    setModalConfig({ type, parent, editingNode });
+    setFormData(
+      editingNode
+        ? { name: editingNode.name || '', code: editingNode.code || '' }
+        : {}
+    );
     setIsModalOpen(true);
   };
 
@@ -104,66 +108,128 @@ const AcademicHierarchy = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  const handleDeleteNode = async (node) => {
+    if (!window.confirm(`Delete ${node.type} "${node.name}"?`)) return;
+    try {
+      const targetId = node.realId || node._id || node.id;
+      if (node.type === 'AcademicYear') await academicApi.deleteYear(targetId);
+      else if (node.type === 'Department') await academicApi.deleteDepartment(targetId);
+      else if (node.type === 'Semester') await academicApi.deleteSemester(targetId);
+      else if (node.type === 'Division') await academicApi.deleteDivision(targetId);
+      else if (node.type === 'Batch') await academicApi.deleteBatch(targetId);
+      toast.success(`${node.type} deleted`);
+      fetchData(node.type === 'AcademicYear' ? null : activeYear?._id);
+    } catch (error) {
+      toast.error(error.message || `Failed to delete ${node.type}`);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const { type, parent } = modalConfig;
-      let payload = { ...formData };
+      const { type, parent, editingNode } = modalConfig;
+      const payload = { ...formData };
+      const editId = editingNode?.realId || editingNode?._id;
 
       if (type === 'AcademicYear') {
-        if (!payload.name) return toast.error('Name is required');
-        const res = await academicApi.createYear(payload);
-        toast.success('Academic Year created!');
-        setIsModalOpen(false);
-        setActiveYear(res);
-        fetchData(res._id);
+        if (!payload.name?.trim()) return toast.error('Name is required');
+        if (editId) {
+          await academicApi.updateYear(editId, payload);
+          toast.success('Academic Year updated!');
+          setIsModalOpen(false);
+          fetchData(editId);
+        } else {
+          const res = await academicApi.createYear(payload);
+          toast.success('Academic Year created!');
+          setIsModalOpen(false);
+          fetchData(res._id);
+        }
         return;
       }
 
       if (type === 'Department') {
-        if (!payload.name || !payload.code) return toast.error('Name and Code are required');
-        await academicApi.createDepartment(payload);
-        toast.success('Department created!');
+        if (!payload.name?.trim() || !payload.code?.trim()) return toast.error('Name and Code are required');
+        if (editId) {
+          await academicApi.updateDepartment(editId, payload);
+          toast.success('Department updated!');
+        } else {
+          await academicApi.createDepartment(payload);
+          toast.success('Department created!');
+        }
       } else if (type === 'Semester') {
-        if (!payload.name) return toast.error('Name is required');
+        if (!payload.name?.trim()) return toast.error('Name is required');
         if (!activeYear) return toast.error('No active Academic Year');
-        payload.academicYearId = activeYear._id;
-        await academicApi.createSemester(payload);
-        toast.success('Semester created!');
+        if (editId) {
+          await academicApi.updateSemester(editId, { name: payload.name });
+          toast.success('Semester updated!');
+        } else {
+          await academicApi.createSemester({ ...payload, academicYearId: activeYear._id });
+          toast.success('Semester created!');
+        }
       } else if (type === 'Division') {
-        if (!payload.name) return toast.error('Name is required');
-        payload.departmentId = parent.deptId;
-        payload.semesterId = parent.realId;
-        await academicApi.createDivision(payload);
-        toast.success('Division created!');
+        if (!payload.name?.trim()) return toast.error('Name is required');
+        if (editId) {
+          await academicApi.updateDivision(editId, { name: payload.name });
+          toast.success('Division updated!');
+        } else {
+          await academicApi.createDivision({
+            ...payload,
+            departmentId: parent.deptId,
+            semesterId: parent.realId,
+          });
+          toast.success('Division created!');
+        }
       } else if (type === 'Batch') {
-        if (!payload.name) return toast.error('Name is required');
-        payload.divisionId = parent.id; // parent is division
-        await academicApi.createBatch(payload);
-        toast.success('Batch created!');
+        if (!payload.name?.trim()) return toast.error('Name is required');
+        if (editId) {
+          await academicApi.updateBatch(editId, { name: payload.name });
+          toast.success('Batch updated!');
+        } else {
+          await academicApi.createBatch({ ...payload, divisionId: parent.realId || parent.id });
+          toast.success('Batch created!');
+        }
       }
 
       setIsModalOpen(false);
       fetchData(activeYear?._id);
-      } catch (error) {
-        toast.error(error.message || `Failed to create ${modalConfig.type}`);
-      }
+    } catch (error) {
+      toast.error(error.message || `Failed to save ${modalConfig.type}`);
+    }
   };
 
   const renderNode = (node) => (
     <div key={node.id} className="ml-6 mt-4 border-l-2 border-gray-700 pl-6">
-      <div className="flex items-center space-x-3 bg-gray-800 p-3 rounded-lg border border-gray-700 w-96 hover:border-blue-500 transition-colors cursor-pointer">
-        <span className="text-xs font-semibold px-2 py-1 rounded bg-gray-900 text-blue-400 border border-gray-700">
-          {node.type}
-        </span>
-        <span className="text-gray-200 font-medium">
-          {node.name} {node.code ? `(${node.code})` : ''}
-        </span>
+      <div className="flex items-center justify-between bg-gray-800 p-3 rounded-lg border border-gray-700 max-w-xl hover:border-blue-500 transition-colors">
+        <div className="flex items-center space-x-3">
+          <span className="text-xs font-semibold px-2 py-1 rounded bg-gray-900 text-blue-400 border border-gray-700">
+            {node.type}
+          </span>
+          <span className="text-gray-200 font-medium">
+            {node.name} {node.code ? `(${node.code})` : ''}
+          </span>
+        </div>
+        <div className="flex items-center space-x-2 text-xs">
+          <button
+            type="button"
+            onClick={() => openModal(node.type, null, node)}
+            className="text-blue-400 hover:text-blue-300 px-2 py-1 rounded hover:bg-blue-500/10"
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteNode(node)}
+            className="text-red-400 hover:text-red-300 px-2 py-1 rounded hover:bg-red-500/10"
+          >
+            Delete
+          </button>
+        </div>
       </div>
       {node.children && node.children.map(renderNode)}
-      
+
       {node.type !== 'Batch' && (
-        <button 
+        <button
+          type="button"
           onClick={() => {
             const nextType = node.type === 'Department' ? 'Semester' : node.type === 'Semester' ? 'Division' : 'Batch';
             openModal(nextType, node);
@@ -178,21 +244,53 @@ const AcademicHierarchy = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
           <h2 className="text-3xl font-bold text-white">Academic Hierarchy</h2>
-          {activeYear && (
-            <p className="text-gray-400 mt-2">Active Year: {activeYear.name}</p>
+          {years.length > 0 && (
+            <div className="flex items-center space-x-2 mt-2">
+              <label htmlFor="active-year-select" className="text-sm text-gray-400">Academic Year:</label>
+              <select
+                id="active-year-select"
+                value={activeYear?._id || ''}
+                onChange={(e) => fetchData(e.target.value)}
+                className="bg-gray-800 border border-gray-700 text-white text-sm rounded-lg px-3 py-1"
+              >
+                {years.map((y) => (
+                  <option key={y._id} value={y._id}>{y.name}</option>
+                ))}
+              </select>
+              {activeYear && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openModal('AcademicYear', null, { ...activeYear, type: 'AcademicYear', realId: activeYear._id })}
+                    className="text-xs text-blue-400 hover:text-blue-300 px-2 py-1"
+                  >
+                    Edit Year
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteNode({ ...activeYear, type: 'AcademicYear', realId: activeYear._id })}
+                    className="text-xs text-red-400 hover:text-red-300 px-2 py-1"
+                  >
+                    Delete Year
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
         <div className="space-x-4">
-          <button 
+          <button
+            type="button"
             onClick={() => openModal('AcademicYear')}
             className="bg-gray-700 hover:bg-gray-600 text-white font-medium px-4 py-2 rounded-lg transition-colors"
           >
             + New Year
           </button>
-          <button 
+          <button
+            type="button"
             onClick={() => openModal('Department')}
             className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-blue-500/20"
           >
@@ -205,9 +303,11 @@ const AcademicHierarchy = () => {
         <h3 className="text-xl font-semibold text-gray-300 mb-6">
           Current Structure {activeYear ? `(${activeYear.name})` : ''}
         </h3>
-        
+
         {loading ? (
           <div className="text-gray-400">Loading hierarchy...</div>
+        ) : !activeYear ? (
+          <div className="text-gray-400">No academic years configured yet. Click "+ New Year" to begin.</div>
         ) : hierarchy.length === 0 ? (
           <div className="text-gray-500 italic">No departments found. Add one to get started.</div>
         ) : (
@@ -220,7 +320,7 @@ const AcademicHierarchy = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={`Add ${modalConfig.type}`}
+        title={`${modalConfig.editingNode ? 'Edit' : 'Add'} ${modalConfig.type}`}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -237,7 +337,7 @@ const AcademicHierarchy = () => {
               required
             />
           </div>
-          
+
           {modalConfig.type === 'Department' && (
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1">
@@ -267,7 +367,7 @@ const AcademicHierarchy = () => {
               type="submit"
               className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg transition-colors"
             >
-              Create
+              {modalConfig.editingNode ? 'Save' : 'Create'}
             </button>
           </div>
         </form>

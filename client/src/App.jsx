@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
 import UserManagement from './pages/UserManagement';
 import CollegeConfig from './pages/CollegeConfig';
 import AcademicHierarchy from './pages/AcademicHierarchy';
@@ -42,12 +43,7 @@ const AnimatedRoutes = () => {
           path="/"
           element={
             <ProtectedRoute>
-              <PageWrapper>
-                <div>
-                  <h2 className="text-3xl font-bold mb-4 bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-500">Dashboard</h2>
-                  <p className="text-slate-400">Welcome to the AI-Powered Timetable Generator.</p>
-                </div>
-              </PageWrapper>
+              <PageWrapper><Dashboard /></PageWrapper>
             </ProtectedRoute>
           }
         />

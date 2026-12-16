@@ -1,5 +1,6 @@
 const { getConstraintDefinition } = require('./constraintRegistry');
-const Faculty = require('../models/Faculty');
+const FacultyModule = require('../models/Faculty');
+const Faculty = FacultyModule.Faculty || FacultyModule;
 const { Department } = require('../models/AcademicHierarchy');
 // Additional models would be required depending on scope
 

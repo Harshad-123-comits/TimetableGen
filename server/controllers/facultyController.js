@@ -10,6 +10,8 @@ const isOwnFaculty = (req, facultyId) => {
 exports.getFaculties = async (req, res) => {
   try {
     const filter = { isActive: true };
+    const departmentId = req.query.department || req.query.departmentId;
+    if (departmentId) filter.departmentId = departmentId;
     if (req.user && req.user.role === 'FACULTY') {
       if (!req.user.facultyId) {
         return res.json([]);
@@ -40,6 +42,20 @@ exports.updateFaculty = async (req, res) => {
     res.json(faculty);
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+};
+
+exports.deleteFaculty = async (req, res) => {
+  try {
+    const faculty = await Faculty.findByIdAndUpdate(
+      req.params.id,
+      { isActive: false },
+      { returnDocument: 'after' }
+    );
+    if (!faculty) return sendError(res, 404, 'NOT_FOUND', 'Faculty not found');
+    res.json({ success: true, message: 'Faculty deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };
 

@@ -1,15 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { facultyApi, academicApi } from '../services/entityApi';
 import Modal from '../components/common/Modal';
 import { toast } from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
 
 const FacultyManager = () => {
   const [faculties, setFaculties] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
-  
+
+  const { role } = useAuth();
+  const canWrite = role === 'ADMIN' || role === 'HOD';
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -17,70 +21,107 @@ const FacultyManager = () => {
     employeeId: '',
     departmentId: '',
     maxHoursPerDay: 6,
-    maxHoursPerWeek: 24
+    maxHoursPerWeek: 24,
   });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
       const [facRes, depRes] = await Promise.all([
         facultyApi.getFaculty(),
-        academicApi.getDepartments()
+        academicApi.getDepartments(),
       ]);
-      setFaculties(facRes);
-      setDepartments(depRes);
-      if (depRes.length > 0 && !formData.departmentId) {
-        setFormData(prev => ({ ...prev, departmentId: depRes[0]._id }));
-      }
+      setFaculties(Array.isArray(facRes) ? facRes : []);
+      setDepartments(Array.isArray(depRes) ? depRes : []);
     } catch (err) {
       toast.error(err.message || 'Failed to fetch data');
     } finally {
       setIsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const openAddModal = () => {
+    setEditingId(null);
+    setFormData({
+      name: '',
+      employeeId: '',
+      departmentId: departments[0]?._id || '',
+      maxHoursPerDay: 6,
+      maxHoursPerWeek: 24,
+    });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (faculty) => {
+    setEditingId(faculty._id);
+    setFormData({
+      name: faculty.name || '',
+      employeeId: faculty.employeeId || '',
+      departmentId: faculty.departmentId?._id || faculty.departmentId || departments[0]?._id || '',
+      maxHoursPerDay: faculty.maxHoursPerDay ?? 6,
+      maxHoursPerWeek: faculty.maxHoursPerWeek ?? 24,
+    });
+    setIsModalOpen(true);
   };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({
+      ...prev,
+      [name]: ['maxHoursPerDay', 'maxHoursPerWeek'].includes(name) ? Number(value) : value,
+    }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      await facultyApi.createFaculty(formData);
-      toast.success('Faculty added successfully');
+      if (editingId) {
+        await facultyApi.updateFaculty(editingId, formData);
+        toast.success('Faculty updated successfully');
+      } else {
+        await facultyApi.createFaculty(formData);
+        toast.success('Faculty added successfully');
+      }
       setIsModalOpen(false);
-      setFormData({
-        name: '',
-        employeeId: '',
-        departmentId: departments[0]?._id || '',
-        maxHoursPerDay: 6,
-        maxHoursPerWeek: 24
-      });
       fetchData();
     } catch (err) {
-      toast.error(err.message || 'Failed to add faculty');
+      toast.error(err.message || 'Failed to save faculty');
+    }
+  };
+
+  const handleDelete = async (faculty) => {
+    if (!window.confirm(`Delete faculty member "${faculty.name}"?`)) return;
+    try {
+      await facultyApi.deleteFaculty(faculty._id);
+      toast.success('Faculty deleted successfully');
+      fetchData();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete faculty');
     }
   };
 
   const handleAvailability = (faculty) => {
-    navigate(`/faculty/availability?id=${faculty._id}&name=${encodeURIComponent(faculty.name)}&empId=${encodeURIComponent(faculty.employeeId)}`);
+    navigate(
+      `/faculty/availability?id=${faculty._id}&name=${encodeURIComponent(faculty.name)}&empId=${encodeURIComponent(faculty.employeeId)}`
+    );
   };
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex justify-between items-center mb-8">
         <h2 className="text-3xl font-bold text-white">Faculty Manager</h2>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-blue-500/20"
-        >
-          + Add Faculty
-        </button>
+        {canWrite && (
+          <button
+            onClick={openAddModal}
+            className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-blue-500/20"
+          >
+            + Add Faculty
+          </button>
+        )}
       </div>
 
       <div className="bg-gray-800 rounded-xl border border-gray-700 shadow-xl overflow-hidden">
@@ -111,15 +152,35 @@ const FacultyManager = () => {
                   <td className="px-6 py-4">{f.maxHoursPerDay} hrs</td>
                   <td className="px-6 py-4">{f.maxHoursPerWeek} hrs</td>
                   <td className="px-6 py-4 text-right space-x-3">
-                    <button className="text-blue-400 hover:text-blue-300 font-medium">Edit</button>
-                    <button onClick={() => handleAvailability(f)} className="text-blue-400 hover:text-blue-300 font-medium">Availability</button>
+                    {canWrite && (
+                      <>
+                        <button
+                          onClick={() => openEditModal(f)}
+                          className="text-blue-400 hover:text-blue-300 font-medium"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDelete(f)}
+                          className="text-red-400 hover:text-red-300 font-medium"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                    <button
+                      onClick={() => handleAvailability(f)}
+                      className="text-cyan-400 hover:text-cyan-300 font-medium"
+                    >
+                      Availability
+                    </button>
                   </td>
                 </tr>
               ))}
               {faculties.length === 0 && (
                 <tr>
                   <td colSpan="6" className="px-6 py-8 text-center text-gray-500">
-                    No faculty found. Add one to get started.
+                    No faculty found.
                   </td>
                 </tr>
               )}
@@ -128,13 +189,17 @@ const FacultyManager = () => {
         )}
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Add New Faculty">
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingId ? 'Edit Faculty' : 'Add New Faculty'}
+      >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-400 mb-1">Name</label>
-            <input 
+            <input
               required
-              type="text" 
+              type="text"
               name="name"
               value={formData.name}
               onChange={handleInputChange}
@@ -143,9 +208,9 @@ const FacultyManager = () => {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-400 mb-1">Employee ID</label>
-            <input 
+            <input
               required
-              type="text" 
+              type="text"
               name="employeeId"
               value={formData.employeeId}
               onChange={handleInputChange}
@@ -161,7 +226,8 @@ const FacultyManager = () => {
               onChange={handleInputChange}
               className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-blue-500"
             >
-              {departments.map(d => (
+              <option value="">Select Department</option>
+              {departments.map((d) => (
                 <option key={d._id} value={d._id}>{d.name}</option>
               ))}
             </select>
@@ -169,9 +235,9 @@ const FacultyManager = () => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-400 mb-1">Max Hrs/Day</label>
-              <input 
+              <input
                 required
-                type="number" 
+                type="number"
                 name="maxHoursPerDay"
                 min="1"
                 max="12"
@@ -182,9 +248,9 @@ const FacultyManager = () => {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-400 mb-1">Max Hrs/Week</label>
-              <input 
+              <input
                 required
-                type="number" 
+                type="number"
                 name="maxHoursPerWeek"
                 min="1"
                 max="60"
@@ -195,14 +261,14 @@ const FacultyManager = () => {
             </div>
           </div>
           <div className="pt-4 flex justify-end space-x-3">
-            <button 
+            <button
               type="button"
               onClick={() => setIsModalOpen(false)}
               className="px-4 py-2 text-gray-400 hover:text-white transition-colors"
             >
               Cancel
             </button>
-            <button 
+            <button
               type="submit"
               className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg transition-colors shadow-lg shadow-blue-500/20"
             >

@@ -33,7 +33,13 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
           { status: 401 }
         );
       }),
-      http.post('/api/auth/logout', () => HttpResponse.json({ success: true }))
+      http.post('/api/auth/logout', () => HttpResponse.json({ success: true })),
+      http.get('/api/dashboard/summary', () =>
+        HttpResponse.json({
+          counts: { departments: 2, faculty: 5, subjects: 8, resources: 4, constraints: 1, timetables: 1, publishedTimetables: 1 },
+          latestTimetables: [],
+        })
+      )
     );
 
     render(<App />);
@@ -75,7 +81,10 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
           facultyId: 'f1',
         })
       ),
-      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false }))
+      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false })),
+      http.get('/api/dashboard/summary', () =>
+        HttpResponse.json({ counts: { departments: 1, faculty: 1, subjects: 1, resources: 1, constraints: 0, timetables: 0, publishedTimetables: 0 }, latestTimetables: [] })
+      )
     );
 
     render(<App />);
@@ -84,7 +93,7 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
       expect(screen.getByText('Prof. Sharma')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('View Timetables')).toBeInTheDocument();
+    expect(screen.getAllByText('View Timetables').length).toBeGreaterThan(0);
     expect(screen.queryByText('College Setup')).not.toBeInTheDocument();
     expect(screen.queryByText('User Management')).not.toBeInTheDocument();
     expect(screen.queryByText('Import Legacy')).not.toBeInTheDocument();

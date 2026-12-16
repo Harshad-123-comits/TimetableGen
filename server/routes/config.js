@@ -7,5 +7,6 @@ const { configUpdateSchema } = require('../utils/schemas');
 
 router.get('/', protect, getCollegeConfig);
 router.put('/', protect, authorize('ADMIN', 'HOD'), validate(configUpdateSchema), updateCollegeConfig);
+router.post('/initialize', protect, authorize('ADMIN', 'HOD'), validate(configUpdateSchema), updateCollegeConfig);
 
 module.exports = router;

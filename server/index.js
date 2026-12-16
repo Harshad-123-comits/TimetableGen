@@ -71,6 +71,7 @@ app.use('/api/health', require('./routes/health'));
 app.use('/api/auth', authLimiter, require('./routes/auth'));
 
 // Protected API Routes
+app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/config', require('./routes/config'));
 app.use('/api/academic', require('./routes/academic'));
 app.use('/api/faculty', require('./routes/faculty'));

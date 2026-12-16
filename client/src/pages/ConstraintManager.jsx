@@ -63,7 +63,7 @@ const ConstraintManager = () => {
   };
 
   const handleToggleStatus = async (id, currentStatus) => {
-    const newStatus = currentStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const newStatus = currentStatus === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE';
     try {
       await constraintApi.toggleConstraintStatus(id, newStatus);
       await fetchData();
