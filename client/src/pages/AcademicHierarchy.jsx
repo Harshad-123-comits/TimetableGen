@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../components/common/Modal';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import { academicApi } from '../services/entityApi';
 
 const unwrapList = (res) => (Array.isArray(res) ? res : res?.data || []);
@@ -14,6 +15,7 @@ const AcademicHierarchy = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalConfig, setModalConfig] = useState({ type: '', parent: null, editingNode: null });
   const [formData, setFormData] = useState({});
+  const [pendingDeleteNode, setPendingDeleteNode] = useState(null);
 
   const fetchData = async (currentYearId = null) => {
     try {
@@ -108,8 +110,13 @@ const AcademicHierarchy = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleDeleteNode = async (node) => {
-    if (!window.confirm(`Delete ${node.type} "${node.name}"?`)) return;
+  const handleDeleteNode = (node) => {
+    setPendingDeleteNode(node);
+  };
+
+  const confirmDeleteNode = async () => {
+    const node = pendingDeleteNode;
+    if (!node) return;
     try {
       const targetId = node.realId || node._id || node.id;
       if (node.type === 'AcademicYear') await academicApi.deleteYear(targetId);
@@ -118,6 +125,7 @@ const AcademicHierarchy = () => {
       else if (node.type === 'Division') await academicApi.deleteDivision(targetId);
       else if (node.type === 'Batch') await academicApi.deleteBatch(targetId);
       toast.success(`${node.type} deleted`);
+      setPendingDeleteNode(null);
       fetchData(node.type === 'AcademicYear' ? null : activeYear?._id);
     } catch (error) {
       toast.error(error.message || `Failed to delete ${node.type}`);
@@ -372,6 +380,13 @@ const AcademicHierarchy = () => {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteNode)}
+        title={`Delete ${pendingDeleteNode?.type || 'Item'}`}
+        message={`Delete ${pendingDeleteNode?.type} "${pendingDeleteNode?.name}"?`}
+        onConfirm={confirmDeleteNode}
+        onCancel={() => setPendingDeleteNode(null)}
+      />
     </div>
   );
 };

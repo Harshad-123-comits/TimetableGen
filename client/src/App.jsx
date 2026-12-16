@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, Settings, BookOpen, Users, Layers, Shield, Brain, Calendar, LogOut, UserCheck, ListChecks } from 'lucide-react';
+import { LayoutDashboard, Settings, BookOpen, Users, Layers, Shield, Brain, Calendar, LogOut, UserCheck, ListChecks, Building2, Wrench, Tags, Menu, X } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -14,6 +14,9 @@ import AcademicHierarchy from './pages/AcademicHierarchy';
 import FacultyManager from './pages/FacultyManager';
 import FacultyAvailability from './pages/FacultyAvailability';
 import SubjectManager from './pages/SubjectManager';
+import ResourceManager from './pages/ResourceManager';
+import ResourceTypeManager from './pages/ResourceTypeManager';
+import EquipmentManager from './pages/EquipmentManager';
 import ConstraintManager from './pages/ConstraintManager';
 import AIConstraintAssistant from './pages/AIConstraintAssistant';
 import Scheduler from './pages/Scheduler';
@@ -113,6 +116,30 @@ const AnimatedRoutes = () => {
           }
         />
         <Route
+          path="/resources"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><ResourceManager /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/resource-types"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><ResourceTypeManager /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/equipment"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><EquipmentManager /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/constraints"
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
@@ -146,9 +173,14 @@ export const AppShell = () => {
   const { user, role, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const isAdminOrHod = role === 'ADMIN' || role === 'HOD';
   const isAdmin = role === 'ADMIN';
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -164,10 +196,42 @@ export const AppShell = () => {
   }
 
   return (
-    <div className="flex h-screen bg-[#0B1121] text-slate-200 font-sans selection:bg-indigo-500/30">
+    <div className="flex flex-col md:flex-row h-screen bg-[#0B1121] text-slate-200 font-sans selection:bg-indigo-500/30">
+      {/* Mobile Header */}
+      {isAuthenticated && (
+        <header className="md:hidden flex items-center justify-between px-4 py-3 bg-[#0F172A] border-b border-slate-800 z-30 shrink-0">
+          <span className="text-lg font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-indigo-400 to-cyan-400">
+            TimetableGen
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((prev) => !prev)}
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            className="p-2 rounded-lg text-slate-200 hover:bg-slate-800 transition-colors"
+          >
+            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </header>
+      )}
+
+      {/* Mobile Drawer Backdrop */}
+      {isAuthenticated && mobileNavOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 z-30 md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar */}
       {isAuthenticated && (
-        <aside className="w-64 bg-[#0F172A] border-r border-slate-800 flex flex-col shadow-2xl relative z-10">
+        <aside
+          aria-label="Primary navigation"
+          className={`fixed md:relative inset-y-0 left-0 z-40 w-64 bg-[#0F172A] border-r border-slate-800 flex flex-col shadow-2xl transform transition-transform duration-200 ease-out ${
+            mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          }`}
+        >
           <div className="p-6">
             <h1 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-indigo-400 to-cyan-400">
               TimetableGen
@@ -206,18 +270,30 @@ export const AppShell = () => {
 
             {isAdminOrHod && (
               <>
-                <div className="px-3 pt-6 pb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">Configuration</div>
-                <Link to="/college-config" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
+                <div className="px-3 pt-6 pb-2 text-xs font-bold text-slate-400 uppercase tracking-wider">Configuration</div>
+                <Link to="/college-config" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
                   <Settings className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
                   <span className="font-medium text-sm">College Setup</span>
                 </Link>
-                <Link to="/academic-hierarchy" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
+                <Link to="/academic-hierarchy" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
                   <BookOpen className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
                   <span className="font-medium text-sm">Academic Config</span>
                 </Link>
-                <Link to="/subjects" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
+                <Link to="/subjects" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
                   <Layers className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
                   <span className="font-medium text-sm">Subjects & Sessions</span>
+                </Link>
+                <Link to="/resources" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
+                  <Building2 className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
+                  <span className="font-medium text-sm">Rooms & Labs</span>
+                </Link>
+                <Link to="/resource-types" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
+                  <Tags className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
+                  <span className="font-medium text-sm">Resource Types</span>
+                </Link>
+                <Link to="/equipment" className="flex items-center px-3 py-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-all group">
+                  <Wrench className="w-5 h-5 mr-3 group-hover:text-cyan-400 transition-colors" />
+                  <span className="font-medium text-sm">Equipment</span>
                 </Link>
               </>
             )}
@@ -266,7 +342,7 @@ export const AppShell = () => {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-slate-900 via-[#0B1121] to-[#0B1121]">
-        <div className="p-10 max-w-7xl mx-auto">
+        <div className="p-4 sm:p-6 md:p-10 max-w-7xl mx-auto">
           <AnimatedRoutes />
         </div>
       </main>

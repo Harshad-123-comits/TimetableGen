@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { constraintApi } from '../services/constraintApi';
 import ConstraintForm from '../components/constraints/ConstraintForm';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 
 const ConstraintManager = () => {
   const [constraints, setConstraints] = useState([]);
@@ -11,6 +12,7 @@ const ConstraintManager = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingConstraint, setEditingConstraint] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
 
   useEffect(() => {
     fetchData();
@@ -52,10 +54,15 @@ const ConstraintManager = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this constraint?')) return;
+  const handleDelete = (id) => {
+    setPendingDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDeleteId) return;
     try {
-      await constraintApi.deleteConstraint(id);
+      await constraintApi.deleteConstraint(pendingDeleteId);
+      setPendingDeleteId(null);
       await fetchData();
     } catch (err) {
       setError(err.message || 'Failed to delete constraint.');
@@ -186,6 +193,13 @@ const ConstraintManager = () => {
           </table>
         )}
       </div>
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteId)}
+        title="Delete Constraint"
+        message="Are you sure you want to delete this constraint?"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 };

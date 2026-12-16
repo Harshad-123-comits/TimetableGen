@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { facultyApi, academicApi } from '../services/entityApi';
 import Modal from '../components/common/Modal';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,6 +12,7 @@ const FacultyManager = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState(null);
 
   const { role } = useAuth();
   const canWrite = role === 'ADMIN' || role === 'HOD';
@@ -93,11 +95,16 @@ const FacultyManager = () => {
     }
   };
 
-  const handleDelete = async (faculty) => {
-    if (!window.confirm(`Delete faculty member "${faculty.name}"?`)) return;
+  const handleDelete = (faculty) => {
+    setPendingDelete(faculty);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
     try {
-      await facultyApi.deleteFaculty(faculty._id);
+      await facultyApi.deleteFaculty(pendingDelete._id);
       toast.success('Faculty deleted successfully');
+      setPendingDelete(null);
       fetchData();
     } catch (err) {
       toast.error(err.message || 'Failed to delete faculty');
@@ -277,6 +284,13 @@ const FacultyManager = () => {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        isOpen={Boolean(pendingDelete)}
+        title="Delete Faculty Member"
+        message={`Delete faculty member "${pendingDelete?.name}"?`}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 };

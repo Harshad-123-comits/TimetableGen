@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../components/common/Modal';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import { subjectApi, academicApi } from '../services/entityApi';
 
 const SubjectManager = () => {
@@ -9,6 +10,7 @@ const SubjectManager = () => {
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
   
   // Data for dropdowns
   const [departments, setDepartments] = useState([]);
@@ -95,15 +97,19 @@ const SubjectManager = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this subject?')) {
-      try {
-        await subjectApi.deleteSubject(id);
-        toast.success('Subject deleted successfully');
-        fetchData();
-      } catch (error) {
-        toast.error('Failed to delete subject');
-      }
+  const handleDelete = (id) => {
+    setPendingDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDeleteId) return;
+    try {
+      await subjectApi.deleteSubject(pendingDeleteId);
+      toast.success('Subject deleted successfully');
+      setPendingDeleteId(null);
+      fetchData();
+    } catch {
+      toast.error('Failed to delete subject');
     }
   };
 
@@ -351,6 +357,13 @@ const SubjectManager = () => {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteId)}
+        title="Delete Subject"
+        message="Are you sure you want to delete this subject?"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 };
