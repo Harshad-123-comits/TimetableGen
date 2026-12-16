@@ -11,6 +11,10 @@ const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
 const Constraint = require('../models/Constraint');
 const { Subject } = require('../models/Subject');
+const { Faculty } = require('../models/Faculty');
+const Resource = require('../models/Resource');
+const notificationService = require('../services/notificationService');
+const { resolveUserDepartmentIds } = require('../utils/departmentScope');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
@@ -204,12 +208,65 @@ router.post('/jobs/:id/cancel', protect, authorize('ADMIN', 'HOD'), (req, res) =
   return res.json({ jobId: job.id, status: job.status });
 });
 
+async function assertHodDepartmentScope(req, timetable) {
+  if (!req.user || req.user.role !== 'HOD') return true;
+  if (!req.user.department) return true;
+  const deptIds = await resolveUserDepartmentIds(req.user.department);
+  const ttDeptId = timetable?.academicContext?.departmentId?._id || timetable?.academicContext?.departmentId;
+  if (!ttDeptId) return false;
+  return deptIds.some((id) => String(id) === String(ttDeptId));
+}
+
+router.get('/my-timetable', protect, async (req, res) => {
+  try {
+    const facultyId = req.user?.facultyId;
+    if (!facultyId) {
+      return res.json({ faculty: null, timetables: [], entries: [], configurationSnapshot: null });
+    }
+
+    const [faculty, timetables] = await Promise.all([
+      Faculty.findById(facultyId).populate('departmentId', 'name code').lean(),
+      Timetable.find({ status: 'PUBLISHED', 'entries.facultyId': facultyId })
+        .sort({ publishedAt: -1, updatedAt: -1 })
+        .populate('academicContext.departmentId', 'name code')
+        .populate('academicContext.semesterId', 'name')
+        .populate('academicContext.divisionIds', 'name')
+        .lean(),
+    ]);
+
+    const fIdStr = String(facultyId);
+    const entries = [];
+    for (const tt of timetables) {
+      for (const e of tt.entries || []) {
+        if (String(e.facultyId) === fIdStr) {
+          entries.push({ ...e, timetableId: tt._id });
+        }
+      }
+    }
+
+    return res.json({
+      faculty,
+      timetables: timetables.map((tt) => ({ _id: tt._id, version: tt.version, academicContext: tt.academicContext })),
+      primaryTimetableId: timetables[0]?._id || null,
+      entries,
+      configurationSnapshot: timetables[0]?.configurationSnapshot || null,
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load my timetable', error: err.message });
+  }
+});
+
 router.get('/timetables', protect, async (req, res) => {
   try {
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
     if (req.query.department) filter['academicContext.departmentId'] = req.query.department;
     if (req.query.semester) filter['academicContext.semesterId'] = req.query.semester;
+
+    if (req.user && req.user.role === 'HOD' && req.query.status === 'APPROVAL_REQUESTED' && req.user.department) {
+      const deptIds = await resolveUserDepartmentIds(req.user.department);
+      filter['academicContext.departmentId'] = { $in: deptIds };
+    }
 
     if (req.user && req.user.role === 'FACULTY') {
       filter.status = 'PUBLISHED';
@@ -834,6 +891,8 @@ router.post('/timetables/:id/request-approval', protect, authorize('ADMIN', 'HOD
       newStatus: updated.status
     });
 
+    notificationService.notifyApprovalRequested(updated).catch(() => {});
+
     res.json(updated);
   } catch (error) {
     res.status(500).json({ message: 'Error', error: error.message });
@@ -845,6 +904,15 @@ router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (!(await assertHodDepartmentScope(req, timetable))) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'HOD_DEPARTMENT_MISMATCH',
+          message: 'HOD can only approve timetables belonging to their own department.',
+        },
+      });
+    }
     if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
       return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
     }
@@ -881,6 +949,8 @@ router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async
       newStatus: updated.status
     });
 
+    notificationService.notifyApprovalDecision(updated, 'APPROVED').catch(() => {});
+
     res.json(updated);
   } catch (error) {
     res.status(500).json({ message: 'Error', error: error.message });
@@ -894,6 +964,15 @@ router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), valida
 
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (!(await assertHodDepartmentScope(req, timetable))) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'HOD_DEPARTMENT_MISMATCH',
+          message: 'HOD can only reject timetables belonging to their own department.',
+        },
+      });
+    }
     if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
       return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
     }
@@ -920,6 +999,8 @@ router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), valida
       newStatus: updated.status,
       details: { reason }
     });
+
+    notificationService.notifyApprovalDecision(updated, 'REJECTED', reason).catch(() => {});
 
     res.json(updated);
   } catch (error) {
@@ -999,9 +1080,86 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
       newStatus: updated.status
     });
 
+    notificationService.notifyPublished(updated).catch(() => {});
+
     res.json(updated);
   } catch (error) {
     res.status(500).json({ message: 'Error', error: error.message });
+  }
+});
+
+router.get('/timetables/:id/review-diff', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const timetable = await Timetable.findById(req.params.id)
+      .populate('academicContext.departmentId', 'name code')
+      .populate('academicContext.semesterId', 'name')
+      .populate('academicContext.divisionIds', 'name')
+      .lean();
+    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
+
+    let previousTimetable = null;
+    if (timetable.sourceTimetableId) {
+      previousTimetable = await Timetable.findById(timetable.sourceTimetableId).lean();
+    }
+    if (!previousTimetable && timetable.academicContext?.semesterId) {
+      const semId = timetable.academicContext.semesterId._id || timetable.academicContext.semesterId;
+      const deptId = timetable.academicContext.departmentId?._id || timetable.academicContext.departmentId;
+      previousTimetable = await Timetable.findOne({
+        _id: { $ne: timetable._id },
+        status: 'PUBLISHED',
+        'academicContext.semesterId': semId,
+        ...(deptId ? { 'academicContext.departmentId': deptId } : {}),
+      })
+        .sort({ publishedAt: -1, version: -1 })
+        .lean();
+    }
+
+    const [subjects, faculties, resources] = await Promise.all([
+      Subject.find({}).select('name code').lean(),
+      Faculty.find({}).select('name').lean(),
+      Resource.find({}).select('name code').lean(),
+    ]);
+    const subMap = new Map(subjects.map((s) => [String(s._id), `${s.name} (${s.code})`]));
+    const facMap = new Map(faculties.map((f) => [String(f._id), f.name]));
+    const resMap = new Map(resources.map((r) => [String(r._id), r.name]));
+
+    const formatSlot = (e) =>
+      e ? `${e.day} ${e.startPeriodId} · ${resMap.get(String(e.resourceId)) || 'Room'} · ${facMap.get(String(e.facultyId)) || 'Faculty'}` : 'Not scheduled';
+
+    const prevMap = new Map((previousTimetable?.entries || []).map((e) => [String(e.sessionId), e]));
+    const currMap = new Map((timetable.entries || []).map((e) => [String(e.sessionId), e]));
+    const allIds = new Set([...prevMap.keys(), ...currMap.keys()]);
+
+    const diff = [];
+    for (const sid of allIds) {
+      const before = prevMap.get(sid);
+      const after = currMap.get(sid);
+      const beforeStr = formatSlot(before);
+      const afterStr = formatSlot(after);
+      const ref = after || before;
+      let changeType = 'UNCHANGED';
+      if (!before && after) changeType = 'ADDED';
+      else if (before && !after) changeType = 'REMOVED';
+      else if (beforeStr !== afterStr) changeType = 'MOVED';
+
+      diff.push({
+        sessionId: sid,
+        subjectName: subMap.get(String(ref?.subjectId)) || sid,
+        before: beforeStr,
+        after: afterStr,
+        changeType,
+      });
+    }
+
+    return res.json({
+      timetable,
+      previousTimetable: previousTimetable
+        ? { _id: previousTimetable._id, version: previousTimetable.version, status: previousTimetable.status }
+        : null,
+      diff,
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to compute review diff', error: err.message });
   }
 });
 

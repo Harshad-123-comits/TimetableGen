@@ -84,6 +84,7 @@ app.use('/api/resource-validation', require('./routes/resourceValidation'));
 app.use('/api/constraints', require('./routes/constraints'));
 app.use('/api/scheduler', require('./routes/scheduler'));
 app.use('/api/wizard-sessions', require('./routes/wizard'));
+app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/import', require('./routes/import'));
 app.use('/api/export', require('./routes/export'));
 app.use('/api/reports', require('./routes/export'));

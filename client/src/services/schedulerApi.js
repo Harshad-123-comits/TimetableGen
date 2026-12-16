@@ -134,6 +134,10 @@ export const schedulerApi = {
 
   getAuditLogs: (id) => api.get(`/scheduler/timetables/${id}/audit`),
 
+  getReviewDiff: (id) => api.get(`/scheduler/timetables/${id}/review-diff`),
+
+  getMyTimetable: () => api.get('/scheduler/my-timetable'),
+
   downloadTimetableCsv: async (id, query = '') => {
     const suffix = query ? `?${query}` : '';
     const blob = await api.blob(`/export/timetable/${id}/csv${suffix}`);

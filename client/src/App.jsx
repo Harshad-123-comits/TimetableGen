@@ -21,6 +21,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import NotificationBell from './components/common/NotificationBell';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import UserManagement from './pages/UserManagement';
@@ -294,15 +295,18 @@ export const AppShell = () => {
           <span className="text-lg font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-indigo-400 to-cyan-400">
             TimetableGen
           </span>
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen((prev) => !prev)}
-            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileNavOpen}
-            className="p-2 rounded-lg text-slate-200 hover:bg-slate-800 transition-colors"
-          >
-            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+              className="p-2 rounded-lg text-slate-200 hover:bg-slate-800 transition-colors"
+            >
+              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </header>
       )}
 
@@ -472,7 +476,12 @@ export const AppShell = () => {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-slate-900 via-[#0B1121] to-[#0B1121]">
-        <div className="p-4 sm:p-6 md:p-10 max-w-7xl mx-auto">
+        {isAuthenticated && (
+          <div className="hidden md:flex items-center justify-end px-8 pt-5 max-w-7xl mx-auto">
+            <NotificationBell />
+          </div>
+        )}
+        <div className="p-4 sm:p-6 md:p-10 md:pt-4 max-w-7xl mx-auto">
           <AnimatedRoutes />
         </div>
       </main>

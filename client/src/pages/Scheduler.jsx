@@ -17,6 +17,7 @@ const Scheduler = () => {
 
   const [searchParams] = useSearchParams();
   const initialTimetableId = searchParams.get('id');
+  const initialView = searchParams.get('view');
 
   const [config, setConfig] = useState(null);
   const [semesters, setSemesters] = useState([]);
@@ -44,7 +45,9 @@ const Scheduler = () => {
   const [conflictStale, setConflictStale] = useState(false);
 
   // View Mode: division | faculty | room
-  const [viewMode, setViewMode] = useState('division');
+  const [viewMode, setViewMode] = useState(
+    ['division', 'faculty', 'room'].includes(initialView) ? initialView : 'division'
+  );
   const [viewEntityId, setViewEntityId] = useState('');
 
   // Live DnD validity feedback
@@ -525,6 +528,12 @@ const Scheduler = () => {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {result && result.status === 'REJECTED' && result.rejectionReason && (
+        <div role="alert" className="bg-red-950/60 border border-red-700/60 rounded-xl p-4 text-red-200 text-sm">
+          <strong className="font-bold">Timetable Rejected:</strong> {result.rejectionReason}
         </div>
       )}
 

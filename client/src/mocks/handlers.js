@@ -3,6 +3,10 @@ import { http, HttpResponse } from 'msw';
 const BASE_URL = '/api/constraints';
 
 export const handlers = [
+  http.get('/api/notifications', () => {
+    return HttpResponse.json({ items: [], unreadCount: 0 });
+  }),
+
   http.get(BASE_URL, () => {
     return HttpResponse.json([
       {

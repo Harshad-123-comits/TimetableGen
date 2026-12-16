@@ -44,6 +44,7 @@ const Timetables = () => {
   const [compareIds, setCompareIds] = useState([]);
   const [compareDiff, setCompareDiff] = useState(null);
   const [conflictBanner, setConflictBanner] = useState(false);
+  const [publishedSuccess, setPublishedSuccess] = useState(null);
 
   const loadFilters = useCallback(async () => {
     try {
@@ -93,10 +94,11 @@ const Timetables = () => {
     loadTimetables();
   }, [loadTimetables]);
 
-  const handleLifecycleAction = async (fn, successMsg) => {
+  const handleLifecycleAction = async (fn, successMsg, onSuccess) => {
     try {
-      await fn();
+      const res = await fn();
       toast.success(successMsg);
+      onSuccess?.(res);
       await loadTimetables();
     } catch (err) {
       if (err.status === 409) {
@@ -264,6 +266,11 @@ const Timetables = () => {
                       <div className="text-xs text-slate-400">
                         Divisions: {tt.academicContext?.divisionIds?.map((d) => d.name || d).join(', ') || '-'}
                       </div>
+                      {tt.status === 'REJECTED' && tt.rejectionReason && (
+                        <div className="text-xs text-red-300 mt-0.5">
+                          Rejected: {tt.rejectionReason}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[tt.status] || 'bg-slate-800 text-slate-300 border-slate-700'}`}>
@@ -339,13 +346,22 @@ const Timetables = () => {
                             onClick={() =>
                               handleLifecycleAction(
                                 () => schedulerApi.publishTimetable(tt._id, tt.version),
-                                'Timetable published'
+                                'Timetable published',
+                                (published) => setPublishedSuccess(published || tt)
                               )
                             }
                             className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 text-xs font-semibold"
                           >
                             <UploadCloud className="w-3.5 h-3.5" />
                             <span>Publish</span>
+                          </button>
+                        )}
+                        {isAdminOrHod && tt.status === 'REJECTED' && (
+                          <button
+                            onClick={() => navigate(`/timetables/weekly/new?step=6&timetableId=${tt._id}`)}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-xs font-semibold"
+                          >
+                            <span>Edit & Resubmit</span>
                           </button>
                         )}
                         {isAdminOrHod && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['PUBLISHED', 'APPROVED'].includes(tt.status) && (
@@ -409,10 +425,13 @@ const Timetables = () => {
             ) : (
               <ul className="space-y-2 text-sm">
                 {auditLogs.map((l, idx) => (
-                  <li key={l._id || idx} className="bg-slate-950 border border-slate-800 rounded-lg p-3 flex justify-between">
+                  <li key={l._id || idx} className="bg-slate-950 border border-slate-800 rounded-lg p-3 flex justify-between gap-3">
                     <div>
                       <span className="font-semibold text-indigo-300">{l.action}</span>
                       <span className="text-slate-400 ml-2">({l.oldStatus || 'NONE'} &rarr; {l.newStatus || 'NONE'})</span>
+                      {l.details?.reason && (
+                        <div className="text-xs text-red-300 mt-1">Reason: {l.details.reason}</div>
+                      )}
                     </div>
                     <span className="text-xs text-slate-500">{new Date(l.timestamp).toLocaleString()}</span>
                   </li>
@@ -486,6 +505,66 @@ const Timetables = () => {
                 className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-sm font-semibold"
               >
                 Submit Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Publish Success Modal */}
+      {publishedSuccess && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl max-w-lg w-full p-6 space-y-4">
+            <h3 className="text-xl font-bold text-emerald-300">Timetable Published!</h3>
+            <p className="text-sm text-slate-300">
+              Version v{publishedSuccess.version ?? 1} is now published. Notifications have been sent to affected faculty and HODs.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(`/scheduler?id=${publishedSuccess._id}&view=division`)}
+                className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+              >
+                Division View
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/scheduler?id=${publishedSuccess._id}&view=faculty`)}
+                className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+              >
+                Faculty View
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/scheduler?id=${publishedSuccess._id}&view=room`)}
+                className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+              >
+                Room View
+              </button>
+            </div>
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => schedulerApi.downloadTimetableCsv(publishedSuccess._id)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+                >
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => schedulerApi.downloadTimetablePdf(publishedSuccess._id)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+                >
+                  Export PDF
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPublishedSuccess(null)}
+                className="px-4 py-1.5 text-xs text-slate-400 hover:text-white"
+              >
+                Close
               </button>
             </div>
           </div>
