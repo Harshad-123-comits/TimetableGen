@@ -1174,7 +1174,7 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
       newStatus: updated.status
     });
 
-    notificationService.notifyPublished(updated).catch(() => {});
+    await notificationService.notifyPublished(updated).catch(() => {});
 
     res.json(updated);
   } catch (error) {

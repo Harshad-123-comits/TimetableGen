@@ -9,14 +9,15 @@ React Frontend (Vite SPA / Nginx)
       │  HTTPS / REST + JWT + Optimistic Locking
       ▼
 Express 5 API Server (Node.js 20)
-  ├── Auth (bcryptjs + 15m JWT + rotated refresh tokens + RBAC)
+  ├── Auth (bcryptjs + 15m JWT + rotated refresh tokens + RBAC + HOD dept scoping)
   ├── Validation & Security (Zod, Express 5 NoSQL sanitizer, Pino + Request IDs, Rate Limits)
+  ├── Master Data Hub (`GET /api/setup/status`), Wizard Sessions (`WizardSession`) & Notifications
   ├── Bounded Solver Queue (async jobs: POST /jobs, GET /jobs/:id, POST /jobs/:id/cancel)
-  └── Hardened Node Validator & Analytics/Export Services (CSV / PDF)
+  └── Hardened Node Validator, Pre-check, Impact Report & Export Services (CSV / PDF)
       │  Child Process (`PYTHON_EXECUTABLE`, stdin/stdout JSON)
       ▼
-Python OR-Tools CP-SAT Solver (`scheduler/main.py`)
-  └── Pre-indexed candidate generator, hard/soft constraints, batch labs, conflict diagnostics
+Python OR-Tools CP-SAT Solvers (`scheduler/main.py` & `scheduler/exam_solver.py`)
+  └── Weekly lectures/labs (fixed/locked/min-change) + Exam seating/invigilation scheduler
       │
       ▼
 MongoDB (Indexed collections + Timetable configuration snapshots + Audit logs)
@@ -24,11 +25,11 @@ MongoDB (Indexed collections + Timetable configuration snapshots + Audit logs)
 
 ## Roles & Permissions
 
-| Role | Capabilities |
-| :--- | :--- |
-| **ADMIN** | Full system access: user management (`/users`, `/api/auth/register`), college & academic configuration, faculty/subject/resource CRUD, constraints, timetable generation, editing/drag-and-drop, approval, publishing, exports. |
-| **HOD** | Department/scheduling management: college & academic configuration, faculty/subject/resource CRUD, constraints, OCR import, timetable generation, editing/drag-and-drop, requesting approval, approving/publishing, exports. |
-| **FACULTY** | Read-only access to timetables and published schedules, plus viewing and updating their own faculty availability and leave records. |
+| **ADMIN** | Full system access: Master Data Hub setup, user management (`/users`, `/api/auth/register`), CSV/OCR/Manual fixed timetable import, Weekly / Update / Exam wizards, grid/AI editing, session locking, impact report apply, rollback, publishing, and exports. |
+| **HOD** | Department-scoped governance: read-only Master Data Hub view, generating/editing departmental timetables, side-by-side Approvals queue (approve or reject with mandatory reason for own department), and approving cross-department impact reports. |
+| **FACULTY** | Read-only access to own published weekly grid (`/my-timetable`) with PDF export, in-app notifications, and viewing/updating own availability & leave. |
+
+For detailed workflow diagrams, lifecycle state transitions, and the complete role permission matrix, see [`docs/WORKFLOW.md`](./docs/WORKFLOW.md).
 
 ## Local Development Setup
 

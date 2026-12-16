@@ -1,6 +1,45 @@
 # Changelog
 
-All notable bugs fixed and production hardening implemented across Phases 1 through 8.
+All notable bugs fixed and features implemented across the project.
+
+## Phase I — Quality, Demo Seed, E2E Acceptance & Docs
+- **`server/scripts/seedDemo.js`**: Added second department (`ECE`), ECE HOD account (`ecehod@timetablegen.local`), division/subject study years (`2nd Year` / `3rd Year`), an `EXTERNAL_FIXED` ECE timetable, and a `PUBLISHED` 2nd-year CSE timetable so all Weekly, Update, Impact, Rollback, Import, and Exam flows work immediately after seeding.
+- **`server/tests/e2eAcceptance.test.js`**: Expanded acceptance suite to verify all four journeys against real Express + MongoDB + Python CP-SAT solvers (Weekly w/ precheck block/fix, lock & re-solve unlocked, HOD rejection & approval, notifications, exports; Update existing w/ draft v+1, validate, impact report, affected HOD approval & rollback; Exam setup, precheck, solve, publish & exports; FACULTY/cross-dept HOD `403` enforcement).
+- **`README.md` & `docs/WORKFLOW.md`**: Documented the redesigned role matrix, wizard flows, lifecycle states, and operational notes.
+
+## Phase H — Exam Timetable Module
+- **`scheduler/exam_solver.py` & `scheduler/tests/test_exam_solver.py`**: Built dedicated OR-Tools CP-SAT exam scheduler supporting student-group no-clash (with elective group keys), seating-capacity room splitting, invigilator duty limits & load balancing, non-subject invigilator preference, min gap days, locked assignments, AI rules, and infeasibility diagnostics.
+- **`server/models/ExamConfig.js`, `ExamSession.js`, `ExamTimetable.js`, `Resource.js`, `TimetableAuditLog.js`, `server/services/examService.js`, `server/routes/exam.js`**: Added Exam setup/config, AI rule preview parser, pre-check, async solver job execution via `solverQueue`, grid lock/move, department-scoped HOD approval lifecycle, and PDF/CSV exports (`date`, `year`, `room`, `invigilator` views).
+- **`client/src/services/examApi.js` & `client/src/pages/ExamWizard.jsx`**: Built 6-step Exam Wizard (`Context -> Exam Setup -> Rules via AI -> Pre-check -> Generate -> Review & Publish`) with view tabs, lock toggles, lifecycle controls, and multi-view exports.
+
+## Phase G — Update Existing Timetable Flow
+- **`server/routes/scheduler.js`**: Added `POST /api/scheduler/timetables/:id/validate` running `validateTimetableHardened` plus Python solver feasibility around published/fixed occupancy and flagging `needsImpactReport` on cross-timetable clashes.
+- **`client/src/pages/UpdateWizard.jsx`, `client/src/components/wizard/WizardShell.jsx`, `client/src/services/schedulerApi.js`**: Implemented 5-step Update flow (`Context -> Load Published -> Edit Draft v+1 -> Validate -> Submit`), updated `WizardShell` ref synchronization so immediate step transitions validate accurately.
+
+## Phase F — Impact Report & Rollback
+- **`server/models/ImpactReport.js`, `Timetable.js`, `server/services/impactService.js`, `server/routes/scheduler.js`**: Added minimal-disruption cross-timetable impact calculation (`POST /api/scheduler/impact`), per-department HOD approval gates, Draft v+1 generation (`apply`), 1-level cascade guard (`400 CASCADE_DEPTH_EXCEEDED`), and one-click Admin `POST /timetables/:id/rollback`.
+- **`client/src/pages/ImpactReport.jsx` & `client/src/pages/Timetables.jsx`**: Built Impact Report review/approve/apply page and added Rollback with `ConfirmDialog` for published/archived versions.
+
+## Phase E — Approval, Publish, Notifications & My Timetable
+- **`server/models/Notification.js`, `server/services/notificationService.js`, `server/routes/notifications.js`, `server/utils/departmentScope.js`**: Added in-app Notification model/API (`GET /api/notifications`, `PATCH read`), optional `ENABLE_EMAIL_NOTIFICATIONS` log stub, HOD department scoping on approvals (`403 HOD_DEPARTMENT_MISMATCH`), side-by-side `GET /timetables/:id/review-diff`, and `GET /scheduler/my-timetable`.
+- **`client/src/pages/Approvals.jsx`, `Notifications.jsx`, `MyTimetable.jsx`, `client/src/components/common/NotificationBell.jsx`, `Timetables.jsx`, `Scheduler.jsx`**: Added header bell, HOD approvals queue with diff & mandatory rejection reason, faculty read-only weekly view + PDF export, rejection banner, and post-publish export success links.
+
+## Phase D — Weekly Generation Wizard
+- **`scheduler/models.py`, `hard_constraints.py`, `objective.py`, `diagnostics.py`, `server/services/precheckService.js`, `solverRunner.js`, `server/routes/scheduler.js`**: Added `POST /api/scheduler/precheck`, `POST /api/scheduler/context-summary`, `POST /api/constraints/preview-impact`, `PATCH /timetables/:id/lock`, `POST /timetables/:id/resolve-unlocked` (locked sessions + min-disruption objective), and `ai-edit-preview` / `ai-edit-apply` diff workflows.
+- **`client/src/pages/WeeklyWizard.jsx` & `client/src/components/Scheduler/TimetableReviewEditor.jsx`**: Built 6-step Weekly Wizard (`Context -> Data Summary -> AI Constraints -> Pre-check -> Generate -> Review`), session locking, and AI edit diff preview.
+
+## Phase C — Import Existing Timetables (Fixed Occupancy)
+- **`server/models/Timetable.js`, `server/routes/import.js`, `server/services/schedulerService.js`, `timetableValidator.js`, `scheduler/candidate_generator.py`**: Added `EXTERNAL_FIXED` / `isFixed` read-only occupancy enforced across solver and Node validator (`403 FIXED_TIMETABLE_READ_ONLY`), CSV template download, and CSV/manual import endpoints.
+- **`client/src/pages/Import.jsx` & `client/src/pages/Timetables.jsx`**: Added OCR / CSV / Manual tabs and `FIXED` status badges.
+
+## Phase B — Master Data Hub
+- **`server/routes/setup.js`, `server/models/CollegeConfig.js`, `Subject.js`, `server/services/sessionService.js`**: Added `GET /api/setup/status` completeness diagnostics, `daySchedules` support (e.g., short Saturday), elective/shared/cross-department fields, and `409 SUBJECT_IN_PUBLISHED_TIMETABLE` protection on structural subject edits/deletes.
+- **`client/src/pages/MasterDataHub.jsx` & Master Data forms**: Added completeness checklist + progress bar and expanded subject/faculty/config forms.
+
+## Phase A — Shared Wizard Shell & Role-Grouped Navigation
+- **`server/models/WizardSession.js`, `server/routes/wizard.js`, `server/models/AcademicHierarchy.js`**: Added server-side URL-synced wizard session persistence, optional `Division.year`, and enriched `/api/dashboard/summary`.
+- **`client/src/components/wizard/WizardShell.jsx`, `ContextSelector.jsx`, `client/src/App.jsx`, `Dashboard.jsx`**: Built role-grouped navigation sidebar, URL-synced `<WizardShell>`, cascading `<ContextSelector>`, and role-tailored Dashboard quick actions.
+
 
 ## Phase 8 — Quality Bar, UX, Cleanup & End-to-End Acceptance
 - **`client/src/App.jsx` & `client/src/index.css`**: Fixed non-responsive fixed sidebar overflow on mobile viewports by adding a collapsible mobile drawer, backdrop, and accessible toggle button (`aria-label`/`aria-expanded`), plus global `:focus-visible` keyboard focus indicators and improved dark-theme contrast.

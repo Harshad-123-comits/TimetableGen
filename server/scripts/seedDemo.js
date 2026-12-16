@@ -16,14 +16,21 @@ const { Subject, TeachingSession } = require('../models/Subject');
 const Constraint = require('../models/Constraint');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const Notification = require('../models/Notification');
+const WizardSession = require('../models/WizardSession');
+const ImpactReport = require('../models/ImpactReport');
+const ExamConfig = require('../models/ExamConfig');
+const ExamSession = require('../models/ExamSession');
+const ExamTimetable = require('../models/ExamTimetable');
 const SessionGenerationService = require('../services/sessionService');
 
 /**
  * Seeds a complete, ready-to-schedule demo college end-to-end.
  * Users:
- *   - ADMIN:   admin@timetablegen.local   / Admin@12345
- *   - HOD:     hod@timetablegen.local     / Hod@12345
- *   - FACULTY: faculty@timetablegen.local / Faculty@12345
+ *   - ADMIN:       admin@timetablegen.local   / Admin@12345
+ *   - CSE HOD:     hod@timetablegen.local     / Hod@12345
+ *   - ECE HOD:     ecehod@timetablegen.local  / Hod@12345
+ *   - FACULTY:     faculty@timetablegen.local / Faculty@12345
  */
 async function seedDemoData() {
   await Promise.all([
@@ -46,6 +53,12 @@ async function seedDemoData() {
     Constraint.deleteMany({}),
     Timetable.deleteMany({}),
     TimetableAuditLog.deleteMany({}),
+    Notification.deleteMany({}),
+    WizardSession.deleteMany({}),
+    ImpactReport.deleteMany({}),
+    ExamConfig.deleteMany({}),
+    ExamSession.deleteMany({}),
+    ExamTimetable.deleteMany({}),
   ]);
 
   const workingDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
@@ -76,9 +89,12 @@ async function seedDemoData() {
   });
   const semester = await Semester.create({ name: 'Semester 5', academicYearId: year._id });
   const dept = await Department.create({ name: 'Computer Science & Engineering', code: 'CSE' });
+  const eceDept = await Department.create({ name: 'Electronics & Communication Engineering', code: 'ECE' });
 
-  const divA = await Division.create({ name: 'Division A', departmentId: dept._id, semesterId: semester._id });
-  const divB = await Division.create({ name: 'Division B', departmentId: dept._id, semesterId: semester._id });
+  const divA = await Division.create({ name: 'Division A', year: '3rd Year', departmentId: dept._id, semesterId: semester._id });
+  const divB = await Division.create({ name: 'Division B', year: '3rd Year', departmentId: dept._id, semesterId: semester._id });
+  const divC2nd = await Division.create({ name: 'Division C (2nd Year)', year: '2nd Year', departmentId: dept._id, semesterId: semester._id });
+  const eceDiv = await Division.create({ name: 'ECE Div A', year: '3rd Year', departmentId: eceDept._id, semesterId: semester._id });
 
   const [batchA1, batchA2, batchB1, batchB2] = await Batch.create([
     { name: 'Batch A1', divisionId: divA._id },
@@ -98,11 +114,12 @@ async function seedDemoData() {
   ]);
 
   const resources = await Resource.create([
-    { name: 'Room C-101', code: 'C101', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'Room C-102', code: 'C102', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'Room C-103', code: 'C103', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'CS Lab 1', code: 'LAB1', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
-    { name: 'CS Lab 2', code: 'LAB2', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
+    { name: 'Room C-101', code: 'C101', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room C-102', code: 'C102', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room C-103', code: 'C103', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room E-201', code: 'E201', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 70, examSeatingCapacity: 40, departmentId: eceDept._id, equipmentIds: [eqProj._id] },
+    { name: 'CS Lab 1', code: 'LAB1', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, examSeatingCapacity: 30, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
+    { name: 'CS Lab 2', code: 'LAB2', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, examSeatingCapacity: 30, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
   ]);
 
   const facultySpecs = [
@@ -140,14 +157,21 @@ async function seedDemoData() {
     password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
     role: 'ADMIN',
   });
-  await User.create({
+  const cseHodUser = await User.create({
     name: 'CSE HOD',
     email: 'hod@timetablegen.local',
     password: 'Hod@12345',
     role: 'HOD',
     department: dept.code,
   });
-  await User.create({
+  const eceHodUser = await User.create({
+    name: 'ECE HOD',
+    email: 'ecehod@timetablegen.local',
+    password: 'Hod@12345',
+    role: 'HOD',
+    department: eceDept.code,
+  });
+  const facultyUser = await User.create({
     name: faculty[0].name,
     email: 'faculty@timetablegen.local',
     password: 'Faculty@12345',
@@ -166,6 +190,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       type: 'THEORY',
       requiredPeriodsPerWeek: 3,
       periodsPerSession: 1,
@@ -181,6 +206,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       type: 'THEORY',
       requiredPeriodsPerWeek: 3,
       periodsPerSession: 1,
@@ -196,6 +222,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       type: 'THEORY',
       requiredPeriodsPerWeek: 3,
       periodsPerSession: 1,
@@ -210,6 +237,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       type: 'THEORY',
       requiredPeriodsPerWeek: 3,
       periodsPerSession: 1,
@@ -225,6 +253,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       batchId: batches[0]._id,
       type: 'PRACTICAL',
       requiredPeriodsPerWeek: 2,
@@ -243,6 +272,7 @@ async function seedDemoData() {
       departmentId: dept._id,
       semesterId: semester._id,
       divisionId: division._id,
+      year: division.year || '3rd Year',
       batchId: batches[1]._id,
       type: 'PRACTICAL',
       requiredPeriodsPerWeek: 2,
@@ -258,6 +288,96 @@ async function seedDemoData() {
 
   await seedDivisionSubjects(divA, [batchA1, batchA2], 0);
   await seedDivisionSubjects(divB, [batchB1, batchB2], 2);
+
+  // Seed one 2nd-Year CSE subject & PUBLISHED timetable so Update Existing / Rollback workflows work immediately
+  const cse2ndSub = await SessionGenerationService.generateSessionsForSubject({
+    name: 'Discrete Mathematics',
+    code: 'CS301',
+    departmentId: dept._id,
+    semesterId: semester._id,
+    divisionId: divC2nd._id,
+    year: '2nd Year',
+    type: 'THEORY',
+    requiredPeriodsPerWeek: 1,
+    periodsPerSession: 1,
+    requiredResourceTypeId: rtClass._id,
+    minimumCapacity: 60,
+    eligibleFacultyIds: [faculty[4]._id],
+  });
+
+  const publishedTimetable = await Timetable.create({
+    status: 'PUBLISHED',
+    version: 1,
+    publishedAt: new Date(),
+    publishedBy: adminUser._id,
+    approvedAt: new Date(),
+    approvedBy: cseHodUser._id,
+    academicContext: {
+      academicYearId: year._id,
+      semesterId: semester._id,
+      departmentId: dept._id,
+      divisionIds: [divC2nd._id],
+    },
+    entries: [
+      {
+        sessionId: cse2ndSub.sessions[0]._id,
+        subjectId: cse2ndSub.subject._id,
+        facultyId: faculty[4]._id,
+        resourceId: resources[2]._id,
+        divisionId: divC2nd._id,
+        day: 'Friday',
+        startPeriodId: 'P6',
+        periodIds: ['P6'],
+        locked: false,
+      },
+    ],
+    configurationSnapshot: { days: workingDays, periods, breaks: config.breaks },
+    createdBy: adminUser._id,
+  });
+
+  // Seed one imported EXTERNAL_FIXED timetable for ECE so cross-department occupancy & impact flows work
+  const eceSub = await SessionGenerationService.generateSessionsForSubject({
+    name: 'Digital Signal Processing',
+    code: 'EC501',
+    departmentId: eceDept._id,
+    semesterId: semester._id,
+    divisionId: eceDiv._id,
+    year: '3rd Year',
+    type: 'THEORY',
+    requiredPeriodsPerWeek: 1,
+    periodsPerSession: 1,
+    requiredResourceTypeId: rtClass._id,
+    minimumCapacity: 60,
+    eligibleFacultyIds: [faculty[5]._id],
+  });
+
+  const fixedTimetable = await Timetable.create({
+    status: 'EXTERNAL_FIXED',
+    isFixed: true,
+    sourceLabel: 'Imported ECE Legacy Timetable',
+    version: 1,
+    academicContext: {
+      academicYearId: year._id,
+      semesterId: semester._id,
+      departmentId: eceDept._id,
+      divisionIds: [eceDiv._id],
+    },
+    entries: [
+      {
+        sessionId: eceSub.sessions[0]._id,
+        subjectId: eceSub.subject._id,
+        facultyId: faculty[5]._id,
+        resourceId: resources[3]._id,
+        divisionId: eceDiv._id,
+        day: 'Monday',
+        startPeriodId: 'P6',
+        periodIds: ['P6'],
+        locked: true,
+      },
+    ],
+    configurationSnapshot: { days: workingDays, periods, breaks: config.breaks },
+    createdBy: adminUser._id,
+  });
 
   await Constraint.create([
     {
@@ -288,11 +408,19 @@ async function seedDemoData() {
     year,
     semester,
     department: dept,
+    eceDepartment: eceDept,
     divisions: [divA, divB],
+    secondYearDivision: divC2nd,
+    eceDivision: eceDiv,
     batches: [batchA1, batchA2, batchB1, batchB2],
     resources,
     faculty,
     adminUser,
+    cseHodUser,
+    eceHodUser,
+    facultyUser,
+    publishedTimetable,
+    fixedTimetable,
   };
 }
 
