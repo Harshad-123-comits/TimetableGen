@@ -166,25 +166,60 @@ router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), a
 router.get('/timetables', protect, async (req, res) => {
   try {
     const filter = {};
+    if (req.query.status) filter.status = req.query.status;
+    if (req.query.department) filter['academicContext.departmentId'] = req.query.department;
+    if (req.query.semester) filter['academicContext.semesterId'] = req.query.semester;
+
     if (req.user && req.user.role === 'FACULTY') {
       filter.status = 'PUBLISHED';
       if (req.user.facultyId) {
         filter['entries.facultyId'] = req.user.facultyId;
       } else {
-        return res.json([]);
+        return res.json(req.query.page || req.query.limit ? { items: [], total: 0, page: 1, limit: 20, totalPages: 0 } : []);
       }
     }
-    const timetables = await Timetable.find(filter).sort({ createdAt: -1 }).lean();
-    if (req.user && req.user.role === 'FACULTY' && req.user.facultyId) {
-      const fId = req.user.facultyId.toString();
-      return res.json(
-        timetables.map((tt) => ({
+
+    const filterEntriesIfFaculty = (list) => {
+      if (req.user && req.user.role === 'FACULTY' && req.user.facultyId) {
+        const fId = req.user.facultyId.toString();
+        return list.map((tt) => ({
           ...tt,
           entries: (tt.entries || []).filter((e) => e.facultyId && e.facultyId.toString() === fId),
-        }))
-      );
+        }));
+      }
+      return list;
+    };
+
+    if (req.query.page || req.query.limit) {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+      const [total, rawItems] = await Promise.all([
+        Timetable.countDocuments(filter),
+        Timetable.find(filter)
+          .sort({ createdAt: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .populate('academicContext.departmentId', 'name code')
+          .populate('academicContext.semesterId', 'name')
+          .populate('academicContext.divisionIds', 'name')
+          .lean(),
+      ]);
+      return res.json({
+        items: filterEntriesIfFaculty(rawItems),
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      });
     }
-    res.json(timetables);
+
+    const timetables = await Timetable.find(filter)
+      .sort({ createdAt: -1 })
+      .populate('academicContext.departmentId', 'name code')
+      .populate('academicContext.semesterId', 'name')
+      .populate('academicContext.divisionIds', 'name')
+      .lean();
+    res.json(filterEntriesIfFaculty(timetables));
   } catch (error) {
     res.status(500).json({ message: 'Error fetching timetables', error: error.message });
   }
@@ -243,8 +278,8 @@ router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(valid
 
     const targetPeriodIds = allPeriods.slice(startIdx, startIdx + session.durationPeriods).map(p => p.id);
 
-    // Apply move to a temporary copy
-    const tempTimetable = { ...timetable };
+    // Apply move to a deep clone so lean timetable is never mutated (JSON clone preserves ObjectId hex strings)
+    const tempTimetable = JSON.parse(JSON.stringify(timetable));
     const entryIdx = tempTimetable.entries.findIndex(e => e.sessionId.toString() === sessionId);
     if (entryIdx === -1) return res.status(400).json({ isValid: false, diagnostics: [{ code: 'SESSION_NOT_IN_TIMETABLE', message: 'Session not in timetable' }] });
 
@@ -266,13 +301,12 @@ router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(valid
   }
 });
 
-// Note: move endpoint requires ADMIN/HOD auth and checks expectedVersion
+// Note: move endpoint requires ADMIN/HOD auth and uses atomic optimistic locking on version
 router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(moveSessionSchema), async (req, res) => {
-  // Start session for transaction if replica set is used, but for simplicity we'll just save both
   try {
     const { sessionId, targetDay, targetStartPeriodId, expectedVersion } = req.body;
-    
-    const timetable = await Timetable.findById(req.params.id);
+
+    const timetable = await Timetable.findById(req.params.id).lean();
     if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
 
     if (timetable.status === 'PUBLISHED') {
@@ -281,7 +315,12 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
 
     // Concurrency check
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
-      return res.status(409).json({ message: 'TIMETABLE_CHANGED', currentVersion: timetable.version });
+      return res.status(409).json({
+        success: false,
+        message: 'TIMETABLE_CHANGED',
+        error: { code: 'TIMETABLE_CHANGED', message: 'Timetable was modified by another user. Please reload.' },
+        currentVersion: timetable.version,
+      });
     }
 
     const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
@@ -299,38 +338,51 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
 
     const targetPeriodIds = allPeriods.slice(startIdx, startIdx + session.durationPeriods).map(p => p.id);
 
-    const entryIdx = timetable.entries.findIndex(e => e.sessionId.toString() === sessionId);
+    const updatedEntries = JSON.parse(JSON.stringify(timetable.entries || []));
+    const entryIdx = updatedEntries.findIndex(e => e.sessionId.toString() === sessionId);
     if (entryIdx === -1) return res.status(400).json({ message: 'Session not in timetable' });
 
-    const oldEntry = { ...timetable.entries[entryIdx].toObject() };
-
-    timetable.entries[entryIdx].day = targetDay;
-    timetable.entries[entryIdx].startPeriodId = targetStartPeriodId;
-    timetable.entries[entryIdx].periodIds = targetPeriodIds;
+    const oldEntry = JSON.parse(JSON.stringify(updatedEntries[entryIdx]));
+    updatedEntries[entryIdx].day = targetDay;
+    updatedEntries[entryIdx].startPeriodId = targetStartPeriodId;
+    updatedEntries[entryIdx].periodIds = targetPeriodIds;
 
     try {
-      validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
+      validateTimetableHardened({ status: timetable.status, timetable: updatedEntries }, schedulerInput);
     } catch (valErr) {
       return res.status(400).json({ message: 'Move is invalid', error: valErr.message });
     }
 
     const oldStatus = timetable.status;
-    if (['GENERATED', 'OPTIMAL', 'FEASIBLE', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED'].includes(timetable.status)) {
-      timetable.status = 'DRAFT';
+    const newStatus = ['GENERATED', 'OPTIMAL', 'FEASIBLE', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED'].includes(timetable.status)
+      ? 'DRAFT'
+      : timetable.status;
+
+    const currentVersion = timetable.version !== undefined ? timetable.version : 1;
+    const updated = await Timetable.findOneAndUpdate(
+      { _id: timetable._id, version: currentVersion, status: { $ne: 'PUBLISHED' } },
+      {
+        $set: { entries: updatedEntries, status: newStatus },
+        $inc: { version: 1 },
+      },
+      { returnDocument: 'after' }
+    );
+
+    if (!updated) {
+      return res.status(409).json({
+        success: false,
+        message: 'TIMETABLE_CHANGED',
+        error: { code: 'TIMETABLE_CHANGED', message: 'Timetable was modified concurrently. Please reload.' },
+      });
     }
 
-    if (timetable.version !== undefined) timetable.version += 1;
-    else timetable.version = 1;
-
-    await timetable.save();
-
     await TimetableAuditLog.create({
-      timetableId: timetable._id,
-      version: timetable.version,
+      timetableId: updated._id,
+      version: updated.version,
       userId: req.user ? req.user._id : null,
       action: 'MOVE_SESSION',
       oldStatus: oldStatus,
-      newStatus: timetable.status,
+      newStatus: updated.status,
       sessionId: sessionId,
       details: {
         oldDay: oldEntry.day,
@@ -340,7 +392,7 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
       }
     });
 
-    res.json(timetable);
+    res.json(updated);
   } catch (error) {
     res.status(500).json({ message: 'Error updating timetable', error: error.message });
   }

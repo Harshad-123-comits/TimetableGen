@@ -133,6 +133,8 @@ export const AuthProvider = ({ children }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+export { AuthContext };
+
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
   if (!ctx) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Timetable = require('../models/Timetable');
+const { Subject } = require('../models/Subject');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { buildSchedulerInput } = require('../services/schedulerService');
 const { generateCsv, generatePdf } = require('../services/exportService');
@@ -41,10 +42,28 @@ const loadTimetable = async (req, res, next) => {
   }
 };
 
+const enrichSubjectsIfNeeded = async (schedulerInput) => {
+  if (!schedulerInput.subjects) {
+    const subs = await Subject.find({ isActive: true }).select('name code').lean();
+    schedulerInput.subjects = subs.map((s) => ({
+      id: s._id.toString(),
+      name: s.name,
+      code: s.code,
+    }));
+  }
+  return schedulerInput;
+};
+
 router.get('/timetable/:id/csv', protect, loadTimetable, async (req, res) => {
   try {
-    const schedulerInput = await buildSchedulerInput(req.timetable.academicContext);
-    const csvContent = await generateCsv(req.timetable, schedulerInput);
+    const schedulerInput = await enrichSubjectsIfNeeded(
+      await buildSchedulerInput(req.timetable.academicContext, {
+        configurationSnapshot: req.timetable.configurationSnapshot,
+        excludeTimetableId: req.timetable._id,
+      })
+    );
+    const { view, entityId } = req.query;
+    const csvContent = await generateCsv(req.timetable, schedulerInput, { view, entityId });
     
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename=timetable-${req.timetable._id}.csv`);
@@ -57,13 +76,18 @@ router.get('/timetable/:id/csv', protect, loadTimetable, async (req, res) => {
 
 router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
   try {
-    const schedulerInput = await buildSchedulerInput(req.timetable.academicContext);
+    const schedulerInput = await enrichSubjectsIfNeeded(
+      await buildSchedulerInput(req.timetable.academicContext, {
+        configurationSnapshot: req.timetable.configurationSnapshot,
+        excludeTimetableId: req.timetable._id,
+      })
+    );
+    const { view, entityId } = req.query;
     
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename=timetable-${req.timetable._id}.pdf`);
     
-    await generatePdf(req.timetable, schedulerInput, res);
-    // generatePdf pipes directly to res
+    await generatePdf(req.timetable, schedulerInput, res, { view, entityId });
   } catch (error) {
     console.error('PDF Export Error:', error);
     res.status(500).json({ message: 'Error generating PDF', error: error.message });
@@ -72,7 +96,10 @@ router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
 
 router.get('/timetable/:id/analytics', protect, authorize('ADMIN', 'HOD'), loadTimetable, async (req, res) => {
   try {
-    const schedulerInput = await buildSchedulerInput(req.timetable.academicContext);
+    const schedulerInput = await buildSchedulerInput(req.timetable.academicContext, {
+      configurationSnapshot: req.timetable.configurationSnapshot,
+      excludeTimetableId: req.timetable._id,
+    });
     const analytics = computeAnalytics(req.timetable, schedulerInput);
     res.json(analytics);
   } catch (error) {

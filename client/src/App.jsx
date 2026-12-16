@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, Settings, BookOpen, Users, Layers, Shield, Brain, Calendar, LogOut, UserCheck } from 'lucide-react';
+import { LayoutDashboard, Settings, BookOpen, Users, Layers, Shield, Brain, Calendar, LogOut, UserCheck, ListChecks } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -17,6 +17,7 @@ import SubjectManager from './pages/SubjectManager';
 import ConstraintManager from './pages/ConstraintManager';
 import AIConstraintAssistant from './pages/AIConstraintAssistant';
 import Scheduler from './pages/Scheduler';
+import Timetables from './pages/Timetables';
 import Import from './pages/Import';
 
 // Page Transition Wrapper
@@ -60,6 +61,14 @@ const AnimatedRoutes = () => {
           element={
             <ProtectedRoute>
               <PageWrapper><Scheduler /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/timetables"
+          element={
+            <ProtectedRoute>
+              <PageWrapper><Timetables /></PageWrapper>
             </ProtectedRoute>
           }
         />
@@ -188,6 +197,11 @@ export const AppShell = () => {
             <Link to="/scheduler" className="flex items-center px-3 py-2.5 rounded-lg text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 transition-all group border border-indigo-500/20">
               <Calendar className="w-5 h-5 mr-3 group-hover:text-indigo-300 transition-colors" />
               <span className="font-semibold text-sm">{isAdminOrHod ? 'Generate Timetable' : 'View Timetables'}</span>
+            </Link>
+
+            <Link to="/timetables" className="flex items-center px-3 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all group">
+              <ListChecks className="w-5 h-5 mr-3 group-hover:text-indigo-400 transition-colors" />
+              <span className="font-medium text-sm">All Timetables</span>
             </Link>
 
             {isAdminOrHod && (

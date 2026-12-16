@@ -23,7 +23,8 @@ function computeAnalytics(timetable, schedulerInput) {
     periodDurations.set(p.id, mins);
   }
 
-  const activePeriodsCount = configuration.workingDays.length * configuration.periods.length; // Base available
+  const workingDays = configuration.workingDays || configuration.days || [];
+  const activePeriodsCount = workingDays.length * configuration.periods.length; // Base available
 
   // Init stats
   faculty.forEach(f => {
@@ -32,7 +33,7 @@ function computeAnalytics(timetable, schedulerInput) {
       facultyName: f.name,
       sessionCount: 0,
       teachingMinutes: 0,
-      maxWeeklyHours: f.maxWeeklyHours || 40 // Default if missing
+      maxWeeklyHours: f.maxHoursPerWeek || f.maxWeeklyHours || 40 // Default if missing
     });
   });
 
@@ -92,7 +93,7 @@ function computeAnalytics(timetable, schedulerInput) {
     return {
       ...fs,
       teachingHours,
-      dailyHours: teachingHours / configuration.workingDays.length,
+      dailyHours: workingDays.length > 0 ? teachingHours / workingDays.length : 0,
       weeklyHours: teachingHours,
       utilizationPercentage: fs.maxWeeklyHours > 0 ? (teachingHours / fs.maxWeeklyHours) * 100 : 0
     };
@@ -111,7 +112,7 @@ function computeAnalytics(timetable, schedulerInput) {
     divisionId: divId,
     ...ds,
     teachingHours: ds.teachingMinutes / 60,
-    dailySessions: ds.sessionCount / configuration.workingDays.length
+    dailySessions: workingDays.length > 0 ? ds.sessionCount / workingDays.length : 0
   }));
 
   return {
