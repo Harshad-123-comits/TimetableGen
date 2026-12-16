@@ -8,7 +8,9 @@ const geminiConstraintService = require('../services/geminiConstraintService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
 const solverQueue = require('../services/solverQueue');
 const Timetable = require('../models/Timetable');
+const ImpactReport = require('../models/ImpactReport');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const { computeImpactReport, applyImpactReport } = require('../services/impactService');
 const Constraint = require('../models/Constraint');
 const { Subject } = require('../models/Subject');
 const { Faculty } = require('../models/Faculty');
@@ -1169,6 +1171,207 @@ router.get('/timetables/:id/audit', protect, authorize('ADMIN', 'HOD'), async (r
     res.json(logs);
   } catch (error) {
     res.status(500).json({ message: 'Error', error: error.message });
+  }
+});
+
+// --- Phase F: Impact Report & Rollback ---
+router.post('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const result = await computeImpactReport({
+      ...(req.body || {}),
+      userId: req.user?._id,
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message,
+      error: { code: err.code || 'IMPACT_ERROR', message: err.message },
+      diagnostics: err.diagnostics || [],
+    });
+  }
+});
+
+router.get('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const filter = {};
+    if (req.user?.role === 'HOD' && req.user.department) {
+      const deptIds = await resolveUserDepartmentIds(req.user.department);
+      filter['affectedTimetables.departmentId'] = { $in: deptIds };
+    }
+    const reports = await ImpactReport.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    return res.json(reports);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load impact reports', error: err.message });
+  }
+});
+
+router.get('/impact/:id', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const report = await ImpactReport.findById(req.params.id).lean();
+    if (!report) return res.status(404).json({ message: 'Impact report not found' });
+    return res.json(report);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load impact report', error: err.message });
+  }
+});
+
+router.post('/impact/:id/approve', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const report = await ImpactReport.findById(req.params.id);
+    if (!report) return res.status(404).json({ message: 'Impact report not found' });
+
+    const { departmentId } = req.body || {};
+    let allowedDeptIds = null;
+    if (req.user.role === 'HOD') {
+      allowedDeptIds = (await resolveUserDepartmentIds(req.user.department)).map(String);
+    } else if (departmentId) {
+      allowedDeptIds = [String(departmentId)];
+    }
+
+    let matchedAny = false;
+    for (const item of report.affectedTimetables) {
+      const itemDept = String(item.departmentId);
+      if (allowedDeptIds && !allowedDeptIds.includes(itemDept)) continue;
+      if (!allowedDeptIds && departmentId && itemDept !== String(departmentId)) continue;
+      item.hodApproved = true;
+      item.hodApprovedBy = req.user._id;
+      item.hodApprovedAt = new Date();
+      matchedAny = true;
+    }
+
+    if (!matchedAny) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'HOD_DEPARTMENT_MISMATCH',
+          message: 'No affected department in this impact report matches your department.',
+        },
+      });
+    }
+
+    if (report.affectedTimetables.every((a) => a.hodApproved)) {
+      report.status = 'READY_TO_APPLY';
+    }
+    await report.save();
+    return res.json(report);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to approve impact report', error: err.message });
+  }
+});
+
+router.post('/impact/:id/reject', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+  try {
+    const { reason } = req.body || {};
+    if (!reason || !String(reason).trim()) {
+      return res.status(400).json({ message: 'Rejection reason is required' });
+    }
+    const report = await ImpactReport.findById(req.params.id);
+    if (!report) return res.status(404).json({ message: 'Impact report not found' });
+
+    report.status = 'REJECTED';
+    report.reason = reason;
+    await report.save();
+    return res.json(report);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to reject impact report', error: err.message });
+  }
+});
+
+router.post('/impact/:id/apply', protect, authorize('ADMIN'), async (req, res) => {
+  try {
+    const result = await applyImpactReport(req.params.id, req.user._id);
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message,
+      error: { code: err.code || 'APPLY_IMPACT_ERROR', message: err.message },
+    });
+  }
+});
+
+router.post('/timetables/:id/rollback', protect, authorize('ADMIN'), async (req, res) => {
+  try {
+    const current = await Timetable.findById(req.params.id);
+    if (!current) return res.status(404).json({ message: 'Timetable not found' });
+    if (current.status !== 'PUBLISHED') {
+      return res.status(400).json({ message: 'Rollback is only supported on PUBLISHED timetables' });
+    }
+
+    const { targetTimetableId } = req.body || {};
+    let archived = null;
+    if (targetTimetableId) {
+      archived = await Timetable.findById(targetTimetableId).lean();
+    } else if (current.sourceTimetableId) {
+      archived = await Timetable.findById(current.sourceTimetableId).lean();
+    }
+    if (!archived) {
+      archived = await Timetable.findOne({
+        _id: { $ne: current._id },
+        status: 'ARCHIVED',
+        'academicContext.semesterId': current.academicContext?.semesterId,
+        'academicContext.departmentId': current.academicContext?.departmentId,
+      })
+        .sort({ version: -1, updatedAt: -1 })
+        .lean();
+    }
+
+    if (!archived) {
+      return res.status(404).json({ message: 'No previous archived version available to rollback to.' });
+    }
+
+    const restored = await Timetable.create({
+      status: 'PUBLISHED',
+      version: (current.version || 1) + 1,
+      sourceTimetableId: archived._id,
+      sourceVersion: archived.version,
+      publishedAt: new Date(),
+      publishedBy: req.user._id,
+      academicContext: archived.academicContext || current.academicContext,
+      entries: archived.entries || [],
+      qualityScore: archived.qualityScore,
+      solverStatistics: archived.solverStatistics,
+      configurationSnapshot: archived.configurationSnapshot,
+      constraintSnapshot: archived.constraintSnapshot,
+      createdBy: req.user._id,
+      generationMetadata: {
+        solverVersion: `Rollback to v${archived.version}`,
+        generationTimestamp: new Date(),
+      },
+    });
+
+    await Timetable.findByIdAndUpdate(current._id, {
+      $set: { status: 'ARCHIVED' },
+      $inc: { version: 1 },
+    });
+
+    await Promise.all([
+      TimetableAuditLog.create({
+        timetableId: current._id,
+        version: current.version + 1,
+        userId: req.user._id,
+        action: 'ARCHIVED',
+        oldStatus: 'PUBLISHED',
+        newStatus: 'ARCHIVED',
+        details: { reason: `Rolled back to archived v${archived.version}` },
+      }),
+      TimetableAuditLog.create({
+        timetableId: restored._id,
+        version: restored.version,
+        userId: req.user._id,
+        action: 'ROLLBACK',
+        oldStatus: 'ARCHIVED',
+        newStatus: 'PUBLISHED',
+        details: { restoredFromTimetableId: archived._id, restoredFromVersion: archived.version },
+      }),
+    ]);
+
+    notificationService.notifyPublished(restored).catch(() => {});
+
+    return res.json(restored);
+  } catch (err) {
+    return res.status(500).json({ message: 'Rollback failed', error: err.message });
   }
 });
 

@@ -138,6 +138,15 @@ export const schedulerApi = {
 
   getMyTimetable: () => api.get('/scheduler/my-timetable'),
 
+  computeImpact: (payload) => api.post('/scheduler/impact', payload),
+  listImpactReports: () => api.get('/scheduler/impact'),
+  getImpactReport: (id) => api.get(`/scheduler/impact/${id}`),
+  approveImpact: (id, departmentId) => api.post(`/scheduler/impact/${id}/approve`, { departmentId }),
+  rejectImpact: (id, reason) => api.post(`/scheduler/impact/${id}/reject`, { reason }),
+  applyImpact: (id) => api.post(`/scheduler/impact/${id}/apply`, {}),
+  rollbackTimetable: (id, targetTimetableId) =>
+    api.post(`/scheduler/timetables/${id}/rollback`, { targetTimetableId }),
+
   downloadTimetableCsv: async (id, query = '') => {
     const suffix = query ? `?${query}` : '';
     const blob = await api.blob(`/export/timetable/${id}/csv${suffix}`);

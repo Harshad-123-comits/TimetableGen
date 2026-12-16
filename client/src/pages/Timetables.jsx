@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Eye, GitCompare, History, Check, X, Send, UploadCloud, Copy } from 'lucide-react';
+import { Calendar, Eye, GitCompare, History, Check, X, Send, UploadCloud, Copy, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import { schedulerApi } from '../services/schedulerApi';
 import { academicApi } from '../services/entityApi';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +46,7 @@ const Timetables = () => {
   const [compareDiff, setCompareDiff] = useState(null);
   const [conflictBanner, setConflictBanner] = useState(false);
   const [publishedSuccess, setPublishedSuccess] = useState(null);
+  const [rollbackTarget, setRollbackTarget] = useState(null);
 
   const loadFilters = useCallback(async () => {
     try {
@@ -378,6 +380,16 @@ const Timetables = () => {
                             <span>Create Draft</span>
                           </button>
                         )}
+                        {isAdmin && tt.status === 'PUBLISHED' && (
+                          <button
+                            type="button"
+                            onClick={() => setRollbackTarget(tt)}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-amber-600/20 text-amber-300 hover:bg-amber-600/30 text-xs font-semibold"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Rollback</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -570,6 +582,22 @@ const Timetables = () => {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={Boolean(rollbackTarget)}
+        title="Rollback Published Timetable"
+        message={`Restore the previous archived version for v${rollbackTarget?.version ?? 1}? This creates a new published version without mutating history.`}
+        confirmLabel="Rollback"
+        onConfirm={async () => {
+          const target = rollbackTarget;
+          setRollbackTarget(null);
+          if (!target) return;
+          await handleLifecycleAction(
+            () => schedulerApi.rollbackTimetable(target._id),
+            'Rolled back to previous version'
+          );
+        }}
+        onCancel={() => setRollbackTarget(null)}
+      />
     </div>
   );
 };

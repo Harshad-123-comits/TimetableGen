@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Bell,
   Clock,
+  GitBranch,
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -43,6 +44,7 @@ import WeeklyWizard from './pages/WeeklyWizard';
 import UpdateWizard from './pages/UpdateWizard';
 import ExamWizard from './pages/ExamWizard';
 import Approvals from './pages/Approvals';
+import ImpactReport from './pages/ImpactReport';
 import MyTimetable from './pages/MyTimetable';
 import Notifications from './pages/Notifications';
 
@@ -125,6 +127,14 @@ const AnimatedRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
               <PageWrapper><Approvals /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/impact-report"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+              <PageWrapper><ImpactReport /></PageWrapper>
             </ProtectedRoute>
           }
         />
@@ -408,6 +418,12 @@ export const AppShell = () => {
                   icon={ListChecks}
                   label="All Timetables"
                   active={location.pathname === '/timetables'}
+                />
+                <NavLinkItem
+                  to="/impact-report"
+                  icon={GitBranch}
+                  label="Impact Report"
+                  active={location.pathname === '/impact-report'}
                 />
 
                 <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">

@@ -27,6 +27,8 @@ const TimetableSchema = new mongoose.Schema({
   version: { type: Number, default: 1 },
   sourceTimetableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Timetable' },
   sourceVersion: { type: Number },
+  impactChainDepth: { type: Number, default: 0 },
+  impactReportId: { type: mongoose.Schema.Types.ObjectId, ref: 'ImpactReport' },
   
   publishedAt: { type: Date },
   publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
