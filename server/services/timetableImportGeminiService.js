@@ -1,7 +1,63 @@
 const { GoogleGenAI } = require('@google/genai');
+const { z } = require('zod');
+const { AppError } = require('../middleware/errorMiddleware');
 
-async function generateImportProposal(ocrResult) {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || 'mock-key' });
+const ReferenceSchema = z
+  .object({
+    text: z.string().optional().default(''),
+  })
+  .optional();
+
+const ImportProposalSchema = z.object({
+  status: z.string().optional().default('PROPOSAL'),
+  days: z.array(z.string()).default([]),
+  periods: z.array(z.any()).default([]),
+  entries: z
+    .array(
+      z.object({
+        day: z.string().min(1, 'Entry day is required'),
+        startPeriodReference: ReferenceSchema,
+        subjectReference: ReferenceSchema,
+        facultyReference: ReferenceSchema,
+        roomReference: ReferenceSchema,
+        divisionReference: ReferenceSchema,
+      })
+    )
+    .default([]),
+  unresolvedEntities: z.array(z.string()).default([]),
+  warnings: z.array(z.string()).default([]),
+});
+
+const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 30000);
+const GEMINI_MAX_RETRIES = Number(process.env.GEMINI_MAX_RETRIES || 2);
+
+const withTimeout = async (promise, ms) => {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Gemini request timed out after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
+async function generateImportProposal(ocrResult, options = {}) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
+    throw new AppError(
+      'GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in your environment to enable AI timetable extraction.',
+      503,
+      'IMPORT_SERVICE_UNAVAILABLE'
+    );
+  }
+
+  const ai = options.aiClient || new GoogleGenAI({ apiKey });
+  const timeoutMs = options.timeoutMs || GEMINI_TIMEOUT_MS;
+  const maxRetries = options.maxRetries ?? GEMINI_MAX_RETRIES;
 
   const schema = {
     type: 'OBJECT',
@@ -19,14 +75,14 @@ async function generateImportProposal(ocrResult) {
             subjectReference: { type: 'OBJECT', properties: { text: { type: 'STRING' } } },
             facultyReference: { type: 'OBJECT', properties: { text: { type: 'STRING' } } },
             roomReference: { type: 'OBJECT', properties: { text: { type: 'STRING' } } },
-            divisionReference: { type: 'OBJECT', properties: { text: { type: 'STRING' } } }
-          }
-        }
+            divisionReference: { type: 'OBJECT', properties: { text: { type: 'STRING' } } },
+          },
+        },
       },
       unresolvedEntities: { type: 'ARRAY', items: { type: 'STRING' } },
-      warnings: { type: 'ARRAY', items: { type: 'STRING' } }
+      warnings: { type: 'ARRAY', items: { type: 'STRING' } },
     },
-    required: ['status', 'days', 'periods', 'entries', 'unresolvedEntities', 'warnings']
+    required: ['status', 'days', 'periods', 'entries', 'unresolvedEntities', 'warnings'],
   };
 
   const prompt = `
@@ -34,29 +90,43 @@ async function generateImportProposal(ocrResult) {
   Extract the timetable layout, days, time periods, and class sessions.
   Return ONLY a valid JSON object matching the schema.
   Do not invent MongoDB ObjectIds.
-  
+
   OCR Text:
   ${JSON.stringify(ocrResult, null, 2)}
   `;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      }
-    });
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+          },
+        }),
+        timeoutMs
+      );
 
-    const resultText = response.text();
-    return JSON.parse(resultText);
-  } catch (error) {
-    console.error('Gemini API Error:', error);
-    throw new Error('Failed to generate import proposal from Gemini');
+      const rawText = typeof response.text === 'function' ? response.text() : response.text;
+      const parsedJson = JSON.parse(rawText);
+      const validated = ImportProposalSchema.parse(parsedJson);
+      return validated;
+    } catch (error) {
+      lastError = error;
+    }
   }
+
+  throw new AppError(
+    `Failed to generate valid import proposal from Gemini: ${lastError?.message || 'Unknown error'}`,
+    502,
+    'GEMINI_PARSE_ERROR'
+  );
 }
 
 module.exports = {
-  generateImportProposal
+  generateImportProposal,
+  ImportProposalSchema,
 };
