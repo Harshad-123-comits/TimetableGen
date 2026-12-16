@@ -148,22 +148,28 @@ async function buildSchedulerInput(academicContext, options = {}) {
     weight: c.weight || 1,
   }));
 
-  // 4. Fixed occupancy from existing PUBLISHED timetables of other divisions in the same semester
+  // 4. Fixed occupancy from existing PUBLISHED and EXTERNAL_FIXED timetables
   const fixedOccupancy = [];
   if (semesterId) {
     const pubQuery = {
-      status: 'PUBLISHED',
-      'academicContext.semesterId': semesterId,
+      $or: [
+        { status: 'PUBLISHED', 'academicContext.semesterId': semesterId },
+        { status: 'EXTERNAL_FIXED', 'academicContext.semesterId': semesterId },
+        { isFixed: true, 'academicContext.semesterId': semesterId },
+        { status: 'EXTERNAL_FIXED', 'academicContext.semesterId': { $exists: false } },
+        { isFixed: true, 'academicContext.semesterId': { $exists: false } },
+      ],
     };
     if (excludeTimetableId) {
       pubQuery._id = { $ne: excludeTimetableId };
     }
-    const publishedOthers = await Timetable.find(pubQuery).select('entries academicContext').lean();
+    const publishedOthers = await Timetable.find(pubQuery).select('entries academicContext status isFixed').lean();
     const targetDivSet = new Set(divIdStrings);
     for (const tt of publishedOthers) {
+      const isExternalFixed = Boolean(tt.isFixed) || tt.status === 'EXTERNAL_FIXED';
       for (const entry of tt.entries || []) {
         const entryDiv = entry.divisionId ? entry.divisionId.toString() : '';
-        if (!targetDivSet.has(entryDiv)) {
+        if (isExternalFixed || !targetDivSet.has(entryDiv)) {
           fixedOccupancy.push({
             facultyId: entry.facultyId ? entry.facultyId.toString() : null,
             resourceId: entry.resourceId ? entry.resourceId.toString() : null,

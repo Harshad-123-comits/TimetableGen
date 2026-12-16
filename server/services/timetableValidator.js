@@ -56,7 +56,8 @@ const matchingFacultyIds = (constraint, facultyList) => {
  * Full independent Node-side mirror of Python CP-SAT rules.
  * Gates generation persistence, manual drag/drop moves, approval requests, approvals, and publish.
  */
-function validateTimetableHardened(timetableJson, schedulerInput) {
+function validateTimetableHardened(timetableJson, schedulerInput, options = {}) {
+  const { allowPartialSessions = false } = options;
   if (
     timetableJson.status === 'INFEASIBLE' ||
     timetableJson.status === 'ERROR' ||
@@ -101,7 +102,7 @@ function validateTimetableHardened(timetableJson, schedulerInput) {
   const divisionAnyBatchPeriodMap = new Map();
   const batchPeriodMap = new Map();
 
-  // Seed fixed occupancy from external published timetables
+  // Seed fixed occupancy from external published / EXTERNAL_FIXED timetables
   for (const occ of fixedOccupancy) {
     for (const pid of occ.periodIds || []) {
       const dp = `${occ.day}-${pid}`;
@@ -114,6 +115,17 @@ function validateTimetableHardened(timetableJson, schedulerInput) {
           resourceDivPeriodMap.set(rKey, { external: true });
         } else {
           resourceBatchCountMap.set(rKey, (resourceBatchCountMap.get(rKey) || 0) + 1);
+        }
+      }
+      if (occ.divisionId) {
+        const dKey = `${occ.divisionId}-${dp}`;
+        if (!occ.batchIds || occ.batchIds.length === 0) {
+          divisionWidePeriodMap.set(dKey, { external: true });
+        } else {
+          divisionAnyBatchPeriodMap.set(dKey, true);
+          for (const bid of occ.batchIds) {
+            batchPeriodMap.set(`${occ.divisionId}-${bid}-${dp}`, { external: true });
+          }
         }
       }
     }
@@ -343,13 +355,21 @@ function validateTimetableHardened(timetableJson, schedulerInput) {
     }
   }
 
-  // 5. Exactly once
-  for (const s of sessions) {
-    if (sessionCounts[s.id.toString()] !== 1) {
-      throw makeError(
-        `Session ${s.id} is scheduled ${sessionCounts[s.id.toString()] || 0} times instead of exactly once.`,
-        'SESSION_EXACTLY_ONCE'
-      );
+  // 5. Exactly once (unless partial import mode for external fixed occupancy)
+  if (!allowPartialSessions) {
+    for (const s of sessions) {
+      if (sessionCounts[s.id.toString()] !== 1) {
+        throw makeError(
+          `Session ${s.id} is scheduled ${sessionCounts[s.id.toString()] || 0} times instead of exactly once.`,
+          'SESSION_EXACTLY_ONCE'
+        );
+      }
+    }
+  } else {
+    for (const [sid, count] of Object.entries(sessionCounts)) {
+      if (count > 1) {
+        throw makeError(`Session ${sid} is scheduled ${count} times instead of at most once.`, 'SESSION_EXACTLY_ONCE');
+      }
     }
   }
 

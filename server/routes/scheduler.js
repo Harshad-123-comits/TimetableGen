@@ -391,6 +391,9 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
     if (timetable.status === 'PUBLISHED') {
       return res.status(403).json({ message: 'PUBLISHED_TIMETABLE_READ_ONLY' });
     }
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
 
     // Concurrency check
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) {
@@ -481,6 +484,9 @@ router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), 
   try {
     const source = await Timetable.findById(req.params.id);
     if (!source) return res.status(404).json({ message: 'Not found' });
+    if (source.isFixed || source.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
     
     if (source.status !== 'PUBLISHED' && source.status !== 'APPROVED') {
       return res.status(400).json({ message: 'Can only create draft from PUBLISHED or APPROVED' });
@@ -523,6 +529,9 @@ router.post('/timetables/:id/request-approval', protect, authorize('ADMIN', 'HOD
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
     if (!['DRAFT', 'VALIDATED'].includes(timetable.status)) return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
@@ -567,6 +576,9 @@ router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
     if (timetable.status !== 'APPROVAL_REQUESTED') return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
@@ -613,6 +625,9 @@ router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), valida
 
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
     if (timetable.status !== 'APPROVAL_REQUESTED') return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
@@ -648,6 +663,9 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
+      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
+    }
     if (timetable.status !== 'APPROVED') return res.status(400).json({ message: 'Invalid status transition' });
     if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 

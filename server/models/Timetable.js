@@ -17,10 +17,12 @@ const TimetableSchema = new mongoose.Schema({
     type: String, 
     enum: [
       'GENERATED', 'OPTIMAL', 'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'ERROR', 
-      'DRAFT', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ARCHIVED'
+      'DRAFT', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ARCHIVED', 'EXTERNAL_FIXED'
     ], 
     required: true 
   },
+  isFixed: { type: Boolean, default: false },
+  sourceLabel: { type: String, trim: true },
   version: { type: Number, default: 1 },
   sourceTimetableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Timetable' },
   sourceVersion: { type: Number },
@@ -64,6 +66,7 @@ const TimetableSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 TimetableSchema.index({ status: 1, 'academicContext.departmentId': 1 });
+TimetableSchema.index({ status: 1, isFixed: 1, 'academicContext.semesterId': 1 });
 TimetableSchema.index({ 'academicContext.semesterId': 1, 'academicContext.departmentId': 1, status: 1 });
 TimetableSchema.index({ 'academicContext.divisionIds': 1, status: 1 });
 TimetableSchema.index({ createdBy: 1, createdAt: -1 });

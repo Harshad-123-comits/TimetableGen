@@ -41,10 +41,13 @@ def generate_candidates(data: SchedulerInput, logger: DiagnosticLogger) -> List[
 
     faculty_map = {f.id: f for f in data.faculty}
 
-    # Pre-index fixed occupancy from external published timetables
+    # Pre-index fixed occupancy from external published / EXTERNAL_FIXED timetables
     fixed_faculty_slots: Set[Tuple[str, str, str]] = set()
     fixed_resource_full_slots: Set[Tuple[str, str, str]] = set()
     fixed_resource_batch_counts: Dict[Tuple[str, str, str], int] = {}
+    fixed_division_full_slots: Set[Tuple[str, str, str]] = set()
+    fixed_division_any_batch_slots: Set[Tuple[str, str, str]] = set()
+    fixed_batch_slots: Set[Tuple[str, str, str]] = set()
     resource_map = {r.id: r for r in data.resources}
 
     for occ in data.fixedOccupancy:
@@ -58,6 +61,13 @@ def generate_candidates(data: SchedulerInput, logger: DiagnosticLogger) -> List[
                 else:
                     key = (occ.resourceId, occ.day, pid)
                     fixed_resource_batch_counts[key] = fixed_resource_batch_counts.get(key, 0) + 1
+            if occ.divisionId:
+                if not occ.batchIds:
+                    fixed_division_full_slots.add((occ.divisionId, occ.day, pid))
+                else:
+                    fixed_division_any_batch_slots.add((occ.divisionId, occ.day, pid))
+                    for bid in occ.batchIds:
+                        fixed_batch_slots.add((bid, occ.day, pid))
 
     # Pre-index per-day enabled period overrides (e.g., short Saturday)
     day_allowed_periods: Dict[str, Set[str]] = {}
@@ -170,6 +180,20 @@ def generate_candidates(data: SchedulerInput, logger: DiagnosticLogger) -> List[
             day_enabled = day_allowed_periods.get(day)
             for _start_idx, start_period, period_ids in blocks:
                 if day_enabled is not None and not all(pid in day_enabled for pid in period_ids):
+                    continue
+                # Check fixed occupancy on division / batch
+                div_blocked = False
+                for pid in period_ids:
+                    if (session.divisionId, day, pid) in fixed_division_full_slots:
+                        div_blocked = True
+                        break
+                    if not is_batch_session and (session.divisionId, day, pid) in fixed_division_any_batch_slots:
+                        div_blocked = True
+                        break
+                    if is_batch_session and (session.batchId, day, pid) in fixed_batch_slots:
+                        div_blocked = True
+                        break
+                if div_blocked:
                     continue
                 # Filter faculty valid for (day, period_ids)
                 day_faculty = []

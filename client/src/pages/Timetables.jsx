@@ -15,6 +15,7 @@ const STATUS_BADGE = {
   OPTIMAL: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   FEASIBLE: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
   ARCHIVED: 'bg-slate-700/40 text-slate-400 border-slate-600/40',
+  EXTERNAL_FIXED: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
 };
 
 const Timetables = () => {
@@ -191,7 +192,7 @@ const Timetables = () => {
             className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
           >
             <option value="">All Statuses</option>
-            {['OPTIMAL', 'FEASIBLE', 'DRAFT', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ARCHIVED'].map((s) => (
+            {['OPTIMAL', 'FEASIBLE', 'DRAFT', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'EXTERNAL_FIXED', 'ARCHIVED'].map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
@@ -266,7 +267,7 @@ const Timetables = () => {
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[tt.status] || 'bg-slate-800 text-slate-300 border-slate-700'}`}>
-                        {tt.status}
+                        {tt.isFixed || tt.status === 'EXTERNAL_FIXED' ? 'FIXED' : tt.status}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-300">v{tt.version ?? 1}</td>
@@ -296,7 +297,7 @@ const Timetables = () => {
                             <span>Audit</span>
                           </button>
                         )}
-                        {isAdminOrHod && ['DRAFT', 'VALIDATED'].includes(tt.status) && (
+                        {isAdminOrHod && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['DRAFT', 'VALIDATED'].includes(tt.status) && (
                           <button
                             onClick={() =>
                               handleLifecycleAction(
@@ -347,7 +348,7 @@ const Timetables = () => {
                             <span>Publish</span>
                           </button>
                         )}
-                        {isAdminOrHod && ['PUBLISHED', 'APPROVED'].includes(tt.status) && (
+                        {isAdminOrHod && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['PUBLISHED', 'APPROVED'].includes(tt.status) && (
                           <button
                             onClick={() =>
                               handleLifecycleAction(

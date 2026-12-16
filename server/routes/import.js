@@ -8,6 +8,9 @@ const ImportSession = require('../models/ImportSession');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
 const { Division } = require('../models/AcademicHierarchy');
+const { Subject } = require('../models/Subject');
+const { Faculty } = require('../models/Faculty');
+const Resource = require('../models/Resource');
 const { processImage, processPdf } = require('../services/visionOcrService');
 const { generateImportProposal } = require('../services/timetableImportGeminiService');
 const { resolveEntities } = require('../services/entityResolutionService');
@@ -16,7 +19,7 @@ const { buildSchedulerInput } = require('../services/schedulerService');
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf') {
       cb(null, true);
@@ -25,6 +28,54 @@ const upload = multer({
     }
   },
 });
+
+const csvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+function parseCsvLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseCsvText(csvText) {
+  const lines = String(csvText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+  if (lines.length < 2) return [];
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  const rows = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const cols = parseCsvLine(lines[i]);
+    const row = {};
+    headers.forEach((h, idx) => {
+      row[h] = cols[idx] ?? '';
+    });
+    rows.push(row);
+  }
+  return rows;
+}
 
 router.post(
   '/timetable',
@@ -45,7 +96,6 @@ router.post(
         return sendError(res, 400, 'INVALID_ACADEMIC_CONTEXT', 'Invalid academic context');
       }
 
-      // If divisionIds is empty and departmentId/semesterId are specified, auto-resolve divisions in that scope
       if (
         (!Array.isArray(academicContext.divisionIds) || academicContext.divisionIds.length === 0) &&
         academicContext.departmentId &&
@@ -92,17 +142,256 @@ router.post(
   }
 );
 
+router.get('/csv-template', protect, authorize('ADMIN', 'HOD'), (_req, res) => {
+  const template = [
+    'day,startPeriod,subjectCode,facultyEmployeeId,roomCode,divisionName,batchName',
+    '# Example: Monday,P1,CS501,CSE01,C101,Division A,',
+  ].join('\n');
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="timetable-import-template.csv"');
+  return res.status(200).send(template);
+});
+
+router.post(
+  '/csv',
+  protect,
+  authorize('ADMIN', 'HOD'),
+  csvUpload.single('file'),
+  async (req, res) => {
+    try {
+      let academicContext = req.body.academicContext;
+      if (typeof academicContext === 'string') {
+        try {
+          academicContext = JSON.parse(academicContext);
+        } catch {
+          return sendError(res, 400, 'INVALID_ACADEMIC_CONTEXT', 'Invalid academic context JSON');
+        }
+      }
+      academicContext = academicContext || {};
+
+      const asFixed = req.body.asFixed === true || req.body.asFixed === 'true';
+      const sourceLabel = req.body.sourceLabel || '';
+
+      let rows = Array.isArray(req.body.rows) ? req.body.rows : null;
+      if (!rows) {
+        const csvText = req.file ? req.file.buffer.toString('utf8') : req.body.csvText;
+        if (!csvText) {
+          return sendError(res, 400, 'NO_CSV_DATA', 'Please provide a CSV file, csvText, or manual rows.');
+        }
+        rows = parseCsvText(csvText);
+      }
+
+      if (rows.length === 0) {
+        return sendError(res, 400, 'EMPTY_IMPORT', 'No timetable rows were provided.');
+      }
+
+      if (
+        (!Array.isArray(academicContext.divisionIds) || academicContext.divisionIds.length === 0) &&
+        academicContext.departmentId &&
+        academicContext.semesterId
+      ) {
+        const divs = await Division.find({
+          departmentId: academicContext.departmentId,
+          semesterId: academicContext.semesterId,
+          isActive: true,
+        })
+          .select('_id')
+          .lean();
+        academicContext.divisionIds = divs.map((d) => d._id.toString());
+      }
+
+      const schedulerInput = await buildSchedulerInput(academicContext);
+      const allPeriods = [...(schedulerInput.configuration?.periods || [])].sort(
+        (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+      );
+
+      const [subjects, faculties, resources, divisions] = await Promise.all([
+        Subject.find({ isActive: true }).lean(),
+        Faculty.find({ isActive: true }).lean(),
+        Resource.find({ isActive: true }).lean(),
+        Division.find({ isActive: true }).lean(),
+      ]);
+
+      const norm = (v) => String(v || '').trim().toLowerCase();
+      const rowErrors = [];
+      const timetableEntries = [];
+
+      rows.forEach((row, idx) => {
+        const rowNum = idx + 1;
+        const dayVal = (schedulerInput.configuration?.days || []).find(
+          (d) => norm(d) === norm(row.day)
+        );
+        if (!dayVal) {
+          rowErrors.push({ row: rowNum, field: 'day', value: row.day, message: `Unknown working day '${row.day}'` });
+          return;
+        }
+
+        const periodKey = row.startPeriod || row.startPeriodId || row.period;
+        const startIdx = allPeriods.findIndex(
+          (p) => norm(p.id) === norm(periodKey) || norm(p.name) === norm(periodKey)
+        );
+        if (startIdx === -1) {
+          rowErrors.push({ row: rowNum, field: 'startPeriod', value: periodKey, message: `Unknown period '${periodKey}'` });
+          return;
+        }
+
+        const divVal = row.divisionId
+          ? divisions.find((d) => String(d._id) === String(row.divisionId))
+          : row.divisionName
+            ? divisions.find((d) => norm(d.name) === norm(row.divisionName))
+            : null;
+
+        const subjKey = row.subjectId || row.subjectCode || row.subject;
+        const subject = subjects.find(
+          (s) =>
+            (String(s._id) === String(subjKey) || norm(s.code) === norm(subjKey) || norm(s.name) === norm(subjKey)) &&
+            (!divVal || String(s.divisionId) === String(divVal._id))
+        );
+        if (!subject) {
+          rowErrors.push({ row: rowNum, field: 'subjectCode', value: subjKey, message: `Unknown subject '${subjKey}'` });
+          return;
+        }
+
+        const facKey = row.facultyId || row.facultyEmployeeId || row.faculty;
+        const fac = faculties.find(
+          (f) => String(f._id) === String(facKey) || norm(f.employeeId) === norm(facKey) || norm(f.name) === norm(facKey)
+        );
+        if (!fac) {
+          rowErrors.push({ row: rowNum, field: 'facultyEmployeeId', value: facKey, message: `Unknown faculty '${facKey}'` });
+          return;
+        }
+
+        const roomKey = row.resourceId || row.roomCode || row.room;
+        const resObj = resources.find(
+          (r) => String(r._id) === String(roomKey) || norm(r.code) === norm(roomKey) || norm(r.name) === norm(roomKey)
+        );
+        if (!resObj) {
+          rowErrors.push({ row: rowNum, field: 'roomCode', value: roomKey, message: `Unknown room '${roomKey}'` });
+          return;
+        }
+
+        const usedIds = new Set(timetableEntries.map((e) => String(e.sessionId)));
+        const candidateSessions = (schedulerInput.sessions || []).filter(
+          (s) =>
+            String(s.subjectId) === String(subject._id) &&
+            (s.eligibleFacultyIds || []).map(String).includes(String(fac._id)) &&
+            (!divVal || String(s.divisionId) === String(divVal._id))
+        );
+        const teachingSession =
+          candidateSessions.find((s) => !usedIds.has(String(s.id))) || candidateSessions[0];
+
+        if (!teachingSession) {
+          rowErrors.push({
+            row: rowNum,
+            field: 'subjectCode',
+            value: subjKey,
+            message: `No matching TeachingSession for ${subject.code} with faculty ${fac.name}`,
+          });
+          return;
+        }
+
+        const duration = Math.max(1, teachingSession.durationPeriods || 1);
+        if (startIdx + duration > allPeriods.length) {
+          rowErrors.push({
+            row: rowNum,
+            field: 'startPeriod',
+            value: periodKey,
+            message: `Session duration (${duration}) exceeds remaining periods`,
+          });
+          return;
+        }
+
+        const periodIds = allPeriods.slice(startIdx, startIdx + duration).map((p) => p.id);
+        timetableEntries.push({
+          sessionId: teachingSession.id,
+          subjectId: subject._id,
+          facultyId: fac._id,
+          resourceId: resObj._id,
+          divisionId: teachingSession.divisionId,
+          batchIds: teachingSession.batchId ? [teachingSession.batchId] : [],
+          day: dayVal,
+          startPeriodId: allPeriods[startIdx].id,
+          periodIds,
+        });
+      });
+
+      if (rowErrors.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `CSV/Manual import has ${rowErrors.length} row error(s)`,
+          error: {
+            code: 'IMPORT_ROW_ERRORS',
+            message: `CSV/Manual import has ${rowErrors.length} row error(s)`,
+            details: rowErrors,
+          },
+          rowErrors,
+        });
+      }
+
+      const targetStatus = asFixed ? 'EXTERNAL_FIXED' : 'DRAFT';
+      try {
+        validateTimetableHardened(
+          { status: targetStatus, timetable: timetableEntries },
+          schedulerInput,
+          { allowPartialSessions: asFixed }
+        );
+      } catch (valErr) {
+        return res.status(400).json({
+          success: false,
+          message: valErr.message || 'IMPORT_REQUIRES_CORRECTION',
+          error: { code: valErr.code || 'IMPORT_REQUIRES_CORRECTION', message: valErr.message },
+        });
+      }
+
+      const newTimetable = new Timetable({
+        status: targetStatus,
+        isFixed: asFixed,
+        sourceLabel: sourceLabel || (asFixed ? 'Imported External Fixed' : 'CSV/Manual Import'),
+        version: 1,
+        academicContext,
+        entries: timetableEntries,
+        configurationSnapshot: schedulerInput.configuration,
+        constraintSnapshot: schedulerInput.constraints || [],
+        createdBy: req.user ? req.user._id : undefined,
+        generationMetadata: {
+          solverVersion: asFixed ? 'Imported Fixed Occupancy (CSV/Manual)' : 'Imported from CSV/Manual',
+          ...(schedulerInput.configurationVersion ? { configurationVersion: schedulerInput.configurationVersion } : {}),
+          generationTimestamp: new Date(),
+        },
+      });
+      await newTimetable.save();
+
+      await TimetableAuditLog.create({
+        timetableId: newTimetable._id,
+        version: newTimetable.version,
+        userId: req.user ? req.user._id : null,
+        action: 'IMPORT_TIMETABLE',
+        oldStatus: null,
+        newStatus: targetStatus,
+        details: {
+          importMode: req.file ? 'CSV_FILE' : Array.isArray(req.body.rows) ? 'MANUAL' : 'CSV_TEXT',
+          asFixed,
+          entryCount: timetableEntries.length,
+        },
+      });
+
+      return res.status(201).json(newTimetable);
+    } catch (error) {
+      return sendError(res, 500, 'CSV_IMPORT_ERROR', error.message || 'Failed to import CSV/manual timetable');
+    }
+  }
+);
+
 router.get('/timetable/:id', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const session = await ImportSession.findById(req.params.id);
     if (!session) return sendError(res, 404, 'NOT_FOUND', 'Session not found');
     return res.json(session);
-  } catch (error) {
+  } catch {
     return sendError(res, 500, 'FETCH_ERROR', 'Error fetching session');
   }
 });
 
-// Update entity resolution manually (Admin/HOD review)
 router.post('/timetable/:id/resolve', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const { rawText, resolvedId, resolvedValue, type } = req.body;
@@ -126,6 +415,7 @@ router.post('/timetable/:id/resolve', protect, authorize('ADMIN', 'HOD'), async 
 
 router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
+    const { asFixed = false, sourceLabel } = req.body || {};
     const session = await ImportSession.findById(req.params.id);
     if (!session) return sendError(res, 404, 'NOT_FOUND', 'Session not found');
 
@@ -133,7 +423,6 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
       return sendError(res, 400, 'ALREADY_IMPORTED', 'This import session has already been converted into a draft');
     }
 
-    // Never skip review UI: all entities must be RESOLVED
     const unresolved = session.entities.filter((e) => e.status !== 'RESOLVED');
     if (unresolved.length > 0) {
       return res.status(400).json({
@@ -173,7 +462,6 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
         );
       }
 
-      // Support real schedulerInput shape (eligibleFacultyIds & divisionId) plus legacy mock shape
       const teachingSession = (schedulerInput.sessions || []).find((s) => {
         const facList = s.eligibleFacultyIds || s.facultyIds || [];
         return (
@@ -223,8 +511,13 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
       });
     }
 
+    const targetStatus = asFixed ? 'EXTERNAL_FIXED' : 'DRAFT';
     try {
-      validateTimetableHardened({ status: 'DRAFT', timetable: timetableEntries }, schedulerInput);
+      validateTimetableHardened(
+        { status: targetStatus, timetable: timetableEntries },
+        schedulerInput,
+        { allowPartialSessions: Boolean(asFixed) }
+      );
     } catch (valErr) {
       return res.status(400).json({
         success: false,
@@ -234,7 +527,9 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
     }
 
     const newTimetable = new Timetable({
-      status: 'DRAFT',
+      status: targetStatus,
+      isFixed: Boolean(asFixed),
+      ...(sourceLabel ? { sourceLabel } : {}),
       version: 1,
       academicContext: session.academicContext,
       entries: timetableEntries,
@@ -242,7 +537,7 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
       constraintSnapshot: schedulerInput.constraints || [],
       createdBy: req.user ? req.user._id : undefined,
       generationMetadata: {
-        solverVersion: 'Imported from OCR',
+        solverVersion: asFixed ? 'Imported Fixed Occupancy (OCR)' : 'Imported from OCR',
         ...(schedulerInput.configurationVersion ? { configurationVersion: schedulerInput.configurationVersion } : {}),
         generationTimestamp: new Date(),
       },
@@ -256,11 +551,12 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
       userId: req.user ? req.user._id : null,
       action: 'IMPORT_TIMETABLE',
       oldStatus: null,
-      newStatus: 'DRAFT',
+      newStatus: targetStatus,
       details: {
         importSessionId: session._id,
         sourceFileName: session.sourceFileName,
         sourceType: session.sourceType,
+        asFixed: Boolean(asFixed),
       },
     });
 
