@@ -11,3 +11,6 @@ service-account.json
 credentials.json
 scheduler/venv/
 scheduler/__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc

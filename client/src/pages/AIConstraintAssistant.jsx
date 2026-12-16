@@ -24,7 +24,7 @@ const AIConstraintAssistant = () => {
         toast.success('Constraint parsed successfully!', { icon: '✨' });
       }
     } catch (err) {
-      setResult({ status: 'INVALID_OUTPUT' });
+      setResult({ status: 'ERROR', errorMessage: err.message });
       toast.error(err.message || 'Error parsing with AI. Please try again.');
     } finally {
       setIsLoading(false);
@@ -98,7 +98,7 @@ const AIConstraintAssistant = () => {
       <AnimatePresence mode="wait">
         {result && result.status === 'NEEDS_CLARIFICATION' && (
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-yellow-500/10 border border-yellow-500/20 rounded-2xl p-6 shadow-xl">
-            <h3 className="text-yellow-400 font-bold mb-4 flex items-center"><AlertCircle className="w-5 h-5 mr-2" /> More information required:</h3>
+            <h3 className="text-yellow-400 font-bold mb-4 flex items-center"><AlertCircle className="w-5 h-5 mr-2" /> More information is required:</h3>
             <ul className="list-disc pl-5 text-slate-300 space-y-2">
               {result.questions?.map((q, i) => <li key={i}>{q}</li>)}
             </ul>
@@ -135,6 +135,18 @@ const AIConstraintAssistant = () => {
             <h3 className="text-slate-300 font-bold text-lg mb-2">Unsupported Constraint</h3>
             <p className="text-slate-400 max-w-md mx-auto">
               This request does not correspond to a supported scheduling constraint schema. Please try phrasing it differently or check the registry.
+            </p>
+          </motion.div>
+        )}
+
+        {result && result.status === 'ERROR' && (
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-red-500/10 border border-red-500/20 rounded-2xl p-6 text-center py-10 shadow-xl">
+            <div className="mx-auto w-16 h-16 bg-red-900/30 rounded-full flex items-center justify-center mb-4">
+              <AlertCircle className="w-8 h-8 text-red-500" />
+            </div>
+            <h3 className="text-red-400 font-bold text-lg mb-2">Unable to process constraint</h3>
+            <p className="text-slate-400 max-w-md mx-auto">
+              {result.errorMessage || 'An unexpected error occurred while contacting the AI service.'}
             </p>
           </motion.div>
         )}

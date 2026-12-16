@@ -1,37 +1,50 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret } = require('../config/env');
+const { sendError } = require('./errorMiddleware');
 
 const protect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith('Bearer')
-  ) {
-    try {
-      token = req.headers.authorization.split(' ')[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-      req.user = await User.findById(decoded.id).select('-password');
-      next();
-    } catch (error) {
-      console.error(error);
-      res.status(401).json({ message: 'Not authorized, token failed' });
-    }
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return sendError(res, 401, 'UNAUTHORIZED', 'Not authorized, no token');
   }
 
+  const token = authHeader.slice(7).trim();
   if (!token) {
-    res.status(401).json({ message: 'Not authorized, no token' });
+    return sendError(res, 401, 'UNAUTHORIZED', 'Not authorized, no token');
+  }
+
+  try {
+    const decoded = jwt.verify(token, getJwtSecret());
+    const user = await User.findById(decoded.id).select('-password');
+    if (!user || user.isActive === false) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Not authorized, user not found or inactive');
+    }
+
+    req.user = user;
+    return next();
+  } catch (error) {
+    if (req.log) {
+      req.log.warn({ err: error }, 'JWT verification failed');
+    }
+    return sendError(res, 401, 'UNAUTHORIZED', 'Not authorized, token failed');
   }
 };
 
 const authorize = (...roles) => {
   return (req, res, next) => {
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ 
-        message: `User role ${req.user.role} is not authorized to access this route`
-      });
+    if (!req.user) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Not authorized');
     }
-    next();
+    if (!roles.includes(req.user.role)) {
+      return sendError(
+        res,
+        403,
+        'FORBIDDEN',
+        `User role ${req.user.role} is not authorized to access this route`
+      );
+    }
+    return next();
   };
 };
 

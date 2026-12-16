@@ -11,12 +11,29 @@ const loadTimetable = async (req, res, next) => {
   try {
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
-    
-    // In a real app with strict authorization:
-    // if (req.user.role === 'FACULTY' && !timetable.entries.some(e => e.facultyId.equals(req.user._id))) ...
-    // The prompt says: "Respect existing role permissions... ADMIN -> export any... HOD -> export permitted...".
-    // For this scope, protect/authorize already gatekeeper this appropriately based on the user's role on the route.
-    
+
+    if (req.user && req.user.role === 'FACULTY') {
+      if (timetable.status !== 'PUBLISHED') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Faculty can only export published timetables' },
+        });
+      }
+      if (!req.user.facultyId) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Faculty profile not linked' },
+        });
+      }
+      const facultyIdStr = req.user.facultyId.toString();
+      const filteredObj = timetable.toObject();
+      filteredObj.entries = filteredObj.entries.filter(
+        (e) => e.facultyId && e.facultyId.toString() === facultyIdStr
+      );
+      req.timetable = filteredObj;
+      return next();
+    }
+
     req.timetable = timetable;
     next();
   } catch (error) {
@@ -53,7 +70,7 @@ router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
   }
 });
 
-router.get('/timetable/:id/analytics', protect, loadTimetable, async (req, res) => {
+router.get('/timetable/:id/analytics', protect, authorize('ADMIN', 'HOD'), loadTimetable, async (req, res) => {
   try {
     const schedulerInput = await buildSchedulerInput(req.timetable.academicContext);
     const analytics = computeAnalytics(req.timetable, schedulerInput);

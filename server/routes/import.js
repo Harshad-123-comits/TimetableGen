@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const { protect, authorize } = require('../middleware/authMiddleware');
+const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
 const ImportSession = require('../models/ImportSession');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
@@ -24,7 +25,7 @@ const upload = multer({
   }
 });
 
-router.post('/timetable', protect, authorize('ADMIN', 'HOD'), upload.single('file'), async (req, res) => {
+router.post('/timetable', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
@@ -159,6 +160,7 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
       version: 1,
       academicContext: session.academicContext,
       entries: timetableEntries,
+      createdBy: req.user ? req.user._id : undefined,
       generationMetadata: {
         solverVersion: 'Imported from OCR',
         generationTimestamp: new Date()

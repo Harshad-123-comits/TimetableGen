@@ -4,10 +4,19 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const schedulerRouter = require('../routes/scheduler');
 const schedulerService = require('../services/schedulerService');
+const Timetable = require('../models/Timetable');
 
 // Mock buildSchedulerInput
 jest.mock('../services/schedulerService', () => ({
   buildSchedulerInput: jest.fn()
+}));
+
+jest.mock('../middleware/authMiddleware', () => ({
+  protect: (req, res, next) => {
+    req.user = { _id: '507f1f77bcf86cd799439011', role: 'ADMIN' };
+    next();
+  },
+  authorize: () => (req, res, next) => next()
 }));
 
 // Set up mock app
@@ -97,6 +106,9 @@ describe('Scheduler API Integration Tests', () => {
     expect(res.body.status).toBe('OPTIMAL');
     expect(res.body.timetable.length).toBe(1);
     expect(res.body.timetableId).toBeDefined(); // Persistence successful
+
+    const saved = await Timetable.findById(res.body.timetableId);
+    expect(saved.createdBy.toString()).toBe('507f1f77bcf86cd799439011');
   }, 10000); // increase timeout for python process
 
   it('should handle INFEASIBLE generation', async () => {

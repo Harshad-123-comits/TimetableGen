@@ -1,22 +1,31 @@
 const express = require('express');
 const router = express.Router();
-const { 
-  getFaculties, createFaculty, updateFaculty,
-  getAvailability, updateAvailability,
-  getLeaves, createLeave
+const {
+  getFaculties,
+  createFaculty,
+  updateFaculty,
+  getAvailability,
+  updateAvailability,
+  getLeaves,
+  createLeave,
 } = require('../controllers/facultyController');
-// Import auth middleware
-// const { protect, authorize } = require('../middleware/authMiddleware'); 
-// Using basic route setup. Real system will add: router.use(protect); router.use(authorize('ADMIN', 'HOD'));
+const { protect, authorize } = require('../middleware/authMiddleware');
+const { validate } = require('../middleware/validateMiddleware');
+const {
+  facultyCreateSchema,
+  facultyUpdateSchema,
+  facultyAvailabilitySchema,
+  facultyLeaveSchema,
+} = require('../utils/schemas');
 
-router.get('/', getFaculties);
-router.post('/', createFaculty);
-router.put('/:id', updateFaculty);
+router.get('/', protect, getFaculties);
+router.post('/', protect, authorize('ADMIN', 'HOD'), validate(facultyCreateSchema), createFaculty);
+router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(facultyUpdateSchema), updateFaculty);
 
-router.get('/:id/availability', getAvailability);
-router.put('/:id/availability', updateAvailability);
+router.get('/:id/availability', protect, getAvailability);
+router.put('/:id/availability', protect, authorize('ADMIN', 'HOD'), validate(facultyAvailabilitySchema), updateAvailability);
 
-router.get('/:id/leave', getLeaves);
-router.post('/:id/leave', createLeave);
+router.get('/:id/leave', protect, getLeaves);
+router.post('/:id/leave', protect, authorize('ADMIN', 'HOD'), validate(facultyLeaveSchema), createLeave);
 
 module.exports = router;

@@ -4,6 +4,15 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { buildSchedulerInput } = require('../services/schedulerService');
 const Timetable = require('../models/Timetable');
+const TimetableAuditLog = require('../models/TimetableAuditLog');
+const { protect, authorize } = require('../middleware/authMiddleware');
+const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
+const { validate } = require('../middleware/validateMiddleware');
+const {
+  validateMoveSchema,
+  moveSessionSchema,
+  rejectTimetableSchema,
+} = require('../utils/schemas');
 
 const PYTHON_EXECUTABLE = process.platform === 'win32' 
   ? path.join(__dirname, '../../scheduler/venv/Scripts/python.exe') 
@@ -15,13 +24,22 @@ function validateTimetable(timetableJson, schedulerInput) {
   validateTimetableHardened(timetableJson, schedulerInput);
 }
 
-router.post('/generate', async (req, res) => {
+router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const academicContext = req.body;
     
     // Validate context
-    if (!academicContext || !academicContext.semesterId || !academicContext.divisionIds) {
-      return res.status(400).json({ status: 'ERROR', message: 'Invalid academic context', diagnostics: [{ code: 'INVALID_ACADEMIC_CONTEXT', message: 'Missing semesterId or divisionIds' }] });
+    if (!academicContext || !academicContext.semesterId || !Array.isArray(academicContext.divisionIds) || academicContext.divisionIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        status: 'ERROR',
+        message: 'Invalid academic context',
+        error: {
+          code: 'INVALID_ACADEMIC_CONTEXT',
+          message: 'Missing semesterId or divisionIds',
+        },
+        diagnostics: [{ code: 'INVALID_ACADEMIC_CONTEXT', message: 'Missing semesterId or divisionIds' }],
+      });
     }
 
     const schedulerInput = await buildSchedulerInput(academicContext);
@@ -96,7 +114,8 @@ router.post('/generate', async (req, res) => {
             entries: result.timetable,
             qualityScore: result.statistics?.objectiveValue,
             solverStatistics: result.statistics,
-            diagnostics: result.diagnostics || []
+            diagnostics: result.diagnostics || [],
+            createdBy: req.user ? req.user._id : undefined,
           });
           await timetable.save();
           result.timetableId = timetable._id;
@@ -104,7 +123,7 @@ router.post('/generate', async (req, res) => {
           await TimetableAuditLog.create({
             timetableId: timetable._id,
             version: timetable.version,
-            userId: req.user ? req.user._id : null,
+            userId: req.user._id,
             action: 'GENERATED',
             oldStatus: null,
             newStatus: result.status
@@ -124,26 +143,62 @@ router.post('/generate', async (req, res) => {
   }
 });
 
-router.get('/timetables', async (req, res) => {
+router.get('/timetables', protect, async (req, res) => {
   try {
-    const timetables = await Timetable.find().sort({ createdAt: -1 });
+    const filter = {};
+    if (req.user && req.user.role === 'FACULTY') {
+      filter.status = 'PUBLISHED';
+      if (req.user.facultyId) {
+        filter['entries.facultyId'] = req.user.facultyId;
+      } else {
+        return res.json([]);
+      }
+    }
+    const timetables = await Timetable.find(filter).sort({ createdAt: -1 }).lean();
+    if (req.user && req.user.role === 'FACULTY' && req.user.facultyId) {
+      const fId = req.user.facultyId.toString();
+      return res.json(
+        timetables.map((tt) => ({
+          ...tt,
+          entries: (tt.entries || []).filter((e) => e.facultyId && e.facultyId.toString() === fId),
+        }))
+      );
+    }
     res.json(timetables);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching timetables', error: error.message });
   }
 });
 
-router.get('/timetables/:id', async (req, res) => {
+router.get('/timetables/:id', protect, async (req, res) => {
   try {
-    const timetable = await Timetable.findById(req.params.id);
+    const timetable = await Timetable.findById(req.params.id).lean();
     if (!timetable) return res.status(404).json({ message: 'Not found' });
+    if (req.user && req.user.role === 'FACULTY') {
+      if (timetable.status !== 'PUBLISHED') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Faculty can only view published timetables' },
+        });
+      }
+      if (!req.user.facultyId) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Faculty profile not linked' },
+        });
+      }
+      const fId = req.user.facultyId.toString();
+      timetable.entries = (timetable.entries || []).filter(
+        (e) => e.facultyId && e.facultyId.toString() === fId
+      );
+    }
     res.json(timetable);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching timetable', error: error.message });
   }
 });
 
-router.post('/validate-move', async (req, res) => {
+router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(validateMoveSchema), async (req, res) => {
   try {
     const { timetableId, sessionId, targetDay, targetStartPeriodId } = req.body;
     
@@ -188,11 +243,8 @@ router.post('/validate-move', async (req, res) => {
   }
 });
 
-const TimetableAuditLog = require('../models/TimetableAuditLog');
-const { protect, authorize } = require('../middleware/authMiddleware');
-
-// Note: move endpoint already has a version check
-router.put('/timetables/:id/move', async (req, res) => {
+// Note: move endpoint requires ADMIN/HOD auth and checks expectedVersion
+router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(moveSessionSchema), async (req, res) => {
   // Start session for transaction if replica set is used, but for simplicity we'll just save both
   try {
     const { sessionId, targetDay, targetStartPeriodId, expectedVersion } = req.body;
@@ -288,6 +340,7 @@ router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), 
       solverStatistics: source.solverStatistics,
       configurationSnapshot: source.configurationSnapshot,
       constraintSnapshot: source.constraintSnapshot,
+      createdBy: req.user ? req.user._id : undefined,
     });
 
     await newTimetable.save();
@@ -390,7 +443,7 @@ router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async
   }
 });
 
-router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), validate(rejectTimetableSchema), async (req, res) => {
   try {
     const { reason, expectedVersion } = req.body || {};
     if (!reason) return res.status(400).json({ message: 'Rejection reason required' });

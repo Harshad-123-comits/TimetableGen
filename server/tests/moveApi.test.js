@@ -10,6 +10,14 @@ jest.mock('../services/schedulerService', () => ({
   buildSchedulerInput: jest.fn()
 }));
 
+jest.mock('../middleware/authMiddleware', () => ({
+  protect: (req, res, next) => {
+    req.user = { _id: '507f1f77bcf86cd799439011', role: 'ADMIN' };
+    next();
+  },
+  authorize: () => (req, res, next) => next()
+}));
+
 const app = express();
 app.use(express.json());
 app.use('/api/scheduler', schedulerRouter);
