@@ -1,5 +1,6 @@
 const { Faculty, FacultyAvailability, FacultyLeave } = require('../models/Faculty');
 const { sendError } = require('../middleware/errorMiddleware');
+const { findWithOptionalPagination } = require('../utils/pagination');
 
 const isOwnFaculty = (req, facultyId) => {
   if (!req.user || req.user.role !== 'FACULTY') return true;
@@ -18,8 +19,11 @@ exports.getFaculties = async (req, res) => {
       }
       filter._id = req.user.facultyId;
     }
-    const faculties = await Faculty.find(filter).populate('departmentId');
-    res.json(faculties);
+    const result = await findWithOptionalPagination(Faculty, filter, req, {
+      sort: { name: 1 },
+      populate: ['departmentId'],
+    });
+    res.json(result);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -65,7 +69,7 @@ exports.getAvailability = async (req, res) => {
     if (!isOwnFaculty(req, req.params.id)) {
       return sendError(res, 403, 'FORBIDDEN', 'Faculty can only view their own availability');
     }
-    const avail = await FacultyAvailability.findOne({ facultyId: req.params.id });
+    const avail = await FacultyAvailability.findOne({ facultyId: req.params.id }).lean();
     if (!avail) return res.status(404).json({ message: 'Availability not found' });
     res.json(avail);
   } catch (error) {
@@ -93,7 +97,7 @@ exports.getLeaves = async (req, res) => {
     if (!isOwnFaculty(req, req.params.id)) {
       return sendError(res, 403, 'FORBIDDEN', 'Faculty can only view their own leaves');
     }
-    const leaves = await FacultyLeave.find({ facultyId: req.params.id }).sort({ date: 1 });
+    const leaves = await FacultyLeave.find({ facultyId: req.params.id }).sort({ date: 1 }).lean();
     res.json(leaves);
   } catch (error) {
     res.status(500).json({ message: error.message });

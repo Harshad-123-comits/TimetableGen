@@ -1,9 +1,10 @@
 const Equipment = require('../models/Equipment');
+const { findWithOptionalPagination } = require('../utils/pagination');
 
 // Get all equipment
 exports.getAllEquipment = async (req, res) => {
   try {
-    const equipment = await Equipment.find({});
+    const equipment = await findWithOptionalPagination(Equipment, {}, req, { sort: { name: 1 } });
     res.json(equipment);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching equipment', error: error.message });
@@ -13,7 +14,7 @@ exports.getAllEquipment = async (req, res) => {
 // Get single equipment
 exports.getEquipmentById = async (req, res) => {
   try {
-    const equipment = await Equipment.findById(req.params.id);
+    const equipment = await Equipment.findById(req.params.id).lean();
     if (!equipment) return res.status(404).json({ message: 'Equipment not found' });
     res.json(equipment);
   } catch (error) {

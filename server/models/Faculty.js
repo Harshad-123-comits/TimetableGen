@@ -53,7 +53,8 @@ const FacultyLeaveSchema = new mongoose.Schema({
   reason: { type: String }
 }, { timestamps: true });
 
-FacultySchema.index({ departmentId: 1 });
+FacultySchema.index({ isActive: 1, departmentId: 1 });
+FacultyLeaveSchema.index({ facultyId: 1, status: 1 });
 module.exports = {
   Faculty: mongoose.model('Faculty', FacultySchema),
   FacultyAvailability: mongoose.model('FacultyAvailability', FacultyAvailabilitySchema),

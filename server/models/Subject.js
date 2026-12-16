@@ -63,7 +63,9 @@ const TeachingSessionSchema = new mongoose.Schema({
   eligibleFacultyIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Faculty' }]
 }, { timestamps: true });
 
-SubjectSchema.index({ departmentId: 1, semesterId: 1 });
+SubjectSchema.index({ isActive: 1, departmentId: 1, semesterId: 1 });
+TeachingSessionSchema.index({ divisionId: 1 });
+TeachingSessionSchema.index({ subjectId: 1 });
 module.exports = {
   Subject: mongoose.model('Subject', SubjectSchema),
   TeachingSession: mongoose.model('TeachingSession', TeachingSessionSchema)

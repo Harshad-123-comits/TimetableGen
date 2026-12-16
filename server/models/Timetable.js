@@ -63,5 +63,8 @@ const TimetableSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
-TimetableSchema.index({ status: 1, "academicContext.departmentId": 1 });
+TimetableSchema.index({ status: 1, 'academicContext.departmentId': 1 });
+TimetableSchema.index({ 'academicContext.semesterId': 1, 'academicContext.departmentId': 1, status: 1 });
+TimetableSchema.index({ 'academicContext.divisionIds': 1, status: 1 });
+TimetableSchema.index({ createdBy: 1, createdAt: -1 });
 module.exports = mongoose.model('Timetable', TimetableSchema);

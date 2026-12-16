@@ -27,5 +27,5 @@ const ResourceSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
 
-ResourceSchema.index({ departmentId: 1, resourceTypeId: 1 });
+ResourceSchema.index({ isActive: 1, departmentId: 1, resourceTypeId: 1 });
 module.exports = mongoose.model('Resource', ResourceSchema);

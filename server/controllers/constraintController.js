@@ -3,6 +3,7 @@ const { registry, getConstraintDefinition } = require('../services/constraintReg
 const constraintValidationService = require('../services/constraintValidationService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
 const geminiConstraintService = require('../services/geminiConstraintService');
+const { findWithOptionalPagination } = require('../utils/pagination');
 
 // --- Registry ---
 
@@ -46,7 +47,7 @@ exports.createConstraint = async (req, res) => {
 
 exports.getAllConstraints = async (req, res) => {
   try {
-    const constraints = await Constraint.find();
+    const constraints = await findWithOptionalPagination(Constraint, {}, req, { sort: { createdAt: -1 } });
     res.json(constraints);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching constraints', error: error.message });

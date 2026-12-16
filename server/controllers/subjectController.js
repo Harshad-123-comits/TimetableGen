@@ -1,6 +1,7 @@
 const { Subject, TeachingSession } = require('../models/Subject');
 const SessionGenerationService = require('../services/sessionService');
 const { sendError } = require('../middleware/errorMiddleware');
+const { findWithOptionalPagination } = require('../utils/pagination');
 
 exports.getSubjects = async (req, res) => {
   try {
@@ -12,13 +13,16 @@ exports.getSubjects = async (req, res) => {
     if (semesterId) filter.semesterId = semesterId;
     if (divisionId) filter.divisionId = divisionId;
 
-    const subjects = await Subject.find(filter)
-      .populate('departmentId')
-      .populate('semesterId')
-      .populate('divisionId')
-      .populate('batchId')
-      .populate('eligibleFacultyIds', 'name employeeId')
-      .lean();
+    const subjects = await findWithOptionalPagination(Subject, filter, req, {
+      sort: { name: 1 },
+      populate: [
+        'departmentId',
+        'semesterId',
+        'divisionId',
+        'batchId',
+        ['eligibleFacultyIds', 'name employeeId'],
+      ],
+    });
     res.json(subjects);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -33,10 +37,13 @@ exports.getSessions = async (req, res) => {
       filters.divisionId = req.query.divisionId || req.query.division;
     }
 
-    const sessions = await TeachingSession.find(filters)
-      .populate('subjectId', 'name code type')
-      .populate('eligibleFacultyIds', 'name')
-      .lean();
+    const sessions = await findWithOptionalPagination(TeachingSession, filters, req, {
+      sort: { sessionIndex: 1 },
+      populate: [
+        ['subjectId', 'name code type'],
+        ['eligibleFacultyIds', 'name'],
+      ],
+    });
     res.json(sessions);
   } catch (error) {
     res.status(500).json({ message: error.message });
