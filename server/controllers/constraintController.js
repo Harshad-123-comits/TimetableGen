@@ -32,17 +32,20 @@ exports.createConstraint = async (req, res) => {
   try {
     // Basic validation
     await constraintValidationService.validate(req.body);
-    
+
+    const def = registry[req.body.code];
     const constraintData = {
       ...req.body,
-      status: req.body.source === 'GEMINI' ? 'PENDING_REVIEW' : 'ACTIVE'
+      name: (req.body.name && String(req.body.name).trim()) || def?.name || req.body.code,
+      target: req.body.scope === 'COLLEGE' ? {} : (req.body.target || {}),
+      status: req.body.source === 'GEMINI' ? 'PENDING_REVIEW' : (req.body.status || 'ACTIVE'),
     };
-    
+
     const constraint = new Constraint(constraintData);
     await constraint.save();
     res.status(201).json(constraint);
   } catch (error) {
-    res.status(400).json({ message: 'Validation failed', error: error.message });
+    res.status(400).json({ message: error.message || 'Validation failed', error: error.message });
   }
 };
 
@@ -60,11 +63,18 @@ exports.updateConstraint = async (req, res) => {
     // Basic validation
     await constraintValidationService.validate(req.body);
     
-    const constraint = await Constraint.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after' });
+    const constraint = await Constraint.findByIdAndUpdate(
+      req.params.id,
+      {
+        ...req.body,
+        ...(req.body.scope === 'COLLEGE' ? { target: {} } : {}),
+      },
+      { returnDocument: 'after' }
+    );
     if (!constraint) return res.status(404).json({ message: 'Not found' });
     res.json(constraint);
   } catch (error) {
-    res.status(400).json({ message: 'Validation failed', error: error.message });
+    res.status(400).json({ message: error.message || 'Validation failed', error: error.message });
   }
 };
 

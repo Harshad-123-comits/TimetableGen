@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
+import { http, HttpResponse } from 'msw';
+import { server } from '../mocks/server';
 import ConstraintManager from '../pages/ConstraintManager';
 import AIConstraintAssistant from '../pages/AIConstraintAssistant';
 
@@ -14,13 +16,46 @@ describe('ConstraintManager', () => {
     });
   });
 
-  it('can open create form', async () => {
+  it('can open create form and save global COLLEGE constraint without Target ID', async () => {
+    let submittedPayload = null;
+    server.use(
+      http.get('/api/constraints/registry', () =>
+        HttpResponse.json({
+          MAX_CONSECUTIVE_LECTURES: {
+            code: 'MAX_CONSECUTIVE_LECTURES',
+            name: 'Maximum Consecutive Lectures',
+            allowedScopes: ['FACULTY', 'DEPARTMENT', 'DIVISION', 'COLLEGE'],
+            allowedTypes: ['HARD', 'SOFT'],
+            parameters: { maximum: { type: 'integer', required: true, minimum: 1 } },
+          },
+        })
+      ),
+      http.post('/api/constraints', async ({ request }) => {
+        submittedPayload = await request.json();
+        return HttpResponse.json({ _id: 'c-global', ...submittedPayload }, { status: 201 });
+      })
+    );
+
     render(<ConstraintManager />);
     await waitFor(() => screen.getByText('+ Add Manual Constraint'));
     fireEvent.click(screen.getByText('+ Add Manual Constraint'));
     
     await waitFor(() => {
       expect(screen.getByText('Create Manual Constraint')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/^Scope$/i), { target: { value: 'COLLEGE' } });
+    expect(screen.getByText(/Global across entire college/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/maximum/i), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Constraint/i }));
+
+    await waitFor(() => {
+      expect(submittedPayload).not.toBeNull();
+      expect(submittedPayload.scope).toBe('COLLEGE');
+      expect(submittedPayload.name).toBe('Maximum Consecutive Lectures');
+      expect(submittedPayload.target).toEqual({});
+      expect(submittedPayload.parameters.maximum).toBe(2);
     });
   });
 });

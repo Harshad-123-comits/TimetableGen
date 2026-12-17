@@ -7,6 +7,15 @@ export const handlers = [
     return HttpResponse.json({ items: [], unreadCount: 0 });
   }),
 
+  http.get('/api/faculty', () => {
+    return HttpResponse.json([{ _id: 'f1', name: 'Dr. Sharma', employeeId: 'CSE01' }]);
+  }),
+  http.get('/api/academic/departments', () => {
+    return HttpResponse.json([{ _id: 'd1', name: 'Computer Science', code: 'CSE' }]);
+  }),
+  http.get('/api/academic/divisions', () => HttpResponse.json([])),
+  http.get('/api/academic/batches', () => HttpResponse.json([])),
+
   http.get(BASE_URL, () => {
     return HttpResponse.json([
       {

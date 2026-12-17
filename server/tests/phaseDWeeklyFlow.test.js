@@ -240,4 +240,21 @@ describe('Phase D: Pre-check, AI Constraint Preview, Lock, Re-solve Unlocked & A
     expect(applyRes.statusCode).toBe(200);
     expect(applyRes.body.version).toBe(resolveRes.body.version + 1);
   }, 45000);
+
+  it('creates a global COLLEGE constraint without explicit name or target ID', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const createRes = await request(app)
+      .post('/api/constraints')
+      .set(auth)
+      .send({
+        code: 'MAX_CONSECUTIVE_LECTURES',
+        type: 'HARD',
+        scope: 'COLLEGE',
+        target: {},
+        parameters: { maximum: 2 },
+      });
+    expect(createRes.statusCode).toBe(201);
+    expect(createRes.body.name).toBe('Maximum Consecutive Lectures');
+    expect(createRes.body.scope).toBe('COLLEGE');
+  });
 });
