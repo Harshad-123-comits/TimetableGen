@@ -152,5 +152,21 @@ describe('Constraint System Phase 7 Tests', () => {
       expect(result.constraint.target.facultyId).toBe('12345');
       expect(result.constraint.targetName).toBeUndefined(); // It should be deleted
     });
+
+    test('Should fall back to local parser instead of failing when Gemini throws', async () => {
+      mockGenerateContent.mockRejectedValue(new Error('404 model not found'));
+      Faculty.find.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+      const result = await geminiConstraintService.parseConstraint('Max 3 consecutive lectures');
+      expect(result.status).toBe('PROPOSAL');
+      expect(result.constraint.code).toBe('MAX_CONSECUTIVE_LECTURES');
+      expect(result.constraint.scope).toBe('COLLEGE');
+      expect(result.constraint.parameters.maximum).toBe(3);
+      expect(result.fallbackUsed).toBe(true);
+    });
   });
 });

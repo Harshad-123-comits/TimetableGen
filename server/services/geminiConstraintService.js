@@ -1,21 +1,44 @@
 const { GoogleGenAI } = require('@google/genai');
 const FacultyModule = require('../models/Faculty');
 const Faculty = FacultyModule.Faculty || FacultyModule;
-// Import registry to get valid codes for the schema
 const { registry } = require('./constraintRegistry');
 
 class GeminiConstraintService {
   constructor() {
-    this.ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || 'test-key' });
+    this._lastApiKey = process.env.GEMINI_API_KEY || 'test-key';
+    this.ai = new GoogleGenAI({ apiKey: this._lastApiKey });
+  }
+
+  _getAiClient() {
+    const currentKey = process.env.GEMINI_API_KEY || 'test-key';
+    if (currentKey !== 'test-key' && currentKey !== this._lastApiKey) {
+      this._lastApiKey = currentKey;
+      this.ai = new GoogleGenAI({ apiKey: currentKey });
+    }
+    return this.ai;
   }
 
   async parseLocallyFallback(naturalLanguage) {
     const text = String(naturalLanguage || '').trim();
     const lower = text.toLowerCase();
 
-    // Try to match a faculty name in DB if mentioned
-    const allFac = await Faculty.find({ isActive: true }).select('_id name').lean();
-    const matchedFac = allFac.find((f) => {
+    // Safely try matching an active faculty name in DB
+    let allFac = [];
+    try {
+      const q = Faculty.find({ isActive: true });
+      if (q && typeof q.select === 'function') {
+        allFac = await q.select('_id name').lean();
+      } else if (Array.isArray(q)) {
+        allFac = q;
+      } else if (q && typeof q.then === 'function') {
+        allFac = await q;
+      }
+    } catch {
+      allFac = [];
+    }
+
+    const matchedFac = (allFac || []).find((f) => {
+      if (!f?.name) return false;
       const parts = f.name.toLowerCase().split(/\s+/).filter((p) => p.length > 2);
       return lower.includes(f.name.toLowerCase()) || parts.some((p) => lower.includes(p));
     });
@@ -23,59 +46,98 @@ class GeminiConstraintService {
     const target = matchedFac ? { facultyId: matchedFac._id } : {};
     const scope = matchedFac ? 'FACULTY' : 'COLLEGE';
 
-    if (lower.includes('morning') || lower.includes('before noon') || lower.includes('early')) {
+    // 1. Consecutive lectures / classes
+    const consecMatch =
+      lower.match(/(?:max(?:imum)?|no more than|at most)?\s*(\d+)\s+(?:consecutive|lectures?\s+in\s+a\s+row|classes?\s+in\s+a\s+row)/) ||
+      lower.match(/consecutive[^0-9]*(\d+)/);
+    if (consecMatch || (lower.includes('consecutive') && lower.match(/(\d+)/))) {
+      const maximum = Number((consecMatch || lower.match(/(\d+)/))[1]);
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'MAX_CONSECUTIVE_LECTURES',
+          name: registry.MAX_CONSECUTIVE_LECTURES.name,
+          type: lower.includes('prefer') || lower.includes('soft') ? 'SOFT' : 'HARD',
+          scope,
+          target,
+          parameters: { maximum: Math.max(1, maximum) },
+          weight: 5,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    // 2. Break rule
+    if (lower.includes('break')) {
+      const afterMatch = lower.match(/after\s*(\d+)/) || lower.match(/(\d+)\s*(?:consecutive|lectures?|periods?)/);
+      const durMatch = lower.match(/(\d+)\s*(?:period|slot|hour)\s*break/);
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'MINIMUM_FACULTY_BREAK',
+          name: registry.MINIMUM_FACULTY_BREAK.name,
+          type: lower.includes('prefer') || lower.includes('soft') ? 'SOFT' : 'HARD',
+          scope,
+          target,
+          parameters: {
+            afterConsecutivePeriods: afterMatch ? Math.max(1, Number(afterMatch[1])) : 3,
+            breakDurationPeriods: durMatch ? Math.max(1, Number(durMatch[1])) : 1,
+          },
+          weight: 6,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    // 3. Max daily hours / lectures per day
+    const dailyMatch = lower.match(/(?:max(?:imum)?|at most|no more than)?\s*(\d+)\s+(?:daily|hours?|periods?|lectures?)\s*(?:per\s*day|a\s*day|daily)?/);
+    if (dailyMatch && (lower.includes('day') || lower.includes('daily') || lower.includes('hour') || lower.includes('period') || lower.includes('lecture'))) {
+      return {
+        status: 'PROPOSAL',
+        constraint: {
+          code: 'MAX_FACULTY_DAILY_HOURS',
+          name: registry.MAX_FACULTY_DAILY_HOURS.name,
+          type: lower.includes('prefer') || lower.includes('soft') ? 'SOFT' : 'HARD',
+          scope,
+          target,
+          parameters: { maximumPeriods: Math.max(1, Number(dailyMatch[1])) },
+          weight: 5,
+        },
+        fallbackUsed: true,
+      };
+    }
+
+    // 4. Morning / finish-before time preference
+    const timeMatch = lower.match(/(?:before|by|end\s*time|until)\s*(\d{1,2}(?::\d{2})?)/);
+    if (lower.includes('morning') || lower.includes('before noon') || lower.includes('early') || timeMatch) {
+      let endTime = '12:00';
+      if (timeMatch) {
+        const raw = timeMatch[1];
+        endTime = raw.includes(':') ? raw.padStart(5, '0') : `${String(Number(raw)).padStart(2, '0')}:00`;
+      }
       return {
         status: 'PROPOSAL',
         constraint: {
           code: 'PREFERRED_END_TIME',
+          name: registry.PREFERRED_END_TIME.name,
           type: 'SOFT',
           scope: matchedFac ? 'FACULTY' : 'DIVISION',
           target,
-          parameters: { endTime: '12:00' },
+          parameters: { endTime },
           weight: 8,
         },
         fallbackUsed: true,
       };
     }
 
-    const consecMatch = lower.match(/max(?:imum)?\s+(\d+)\s+consecutive/);
-    if (consecMatch) {
-      return {
-        status: 'PROPOSAL',
-        constraint: {
-          code: 'MAX_CONSECUTIVE_LECTURES',
-          type: 'HARD',
-          scope,
-          target,
-          parameters: { maximum: Number(consecMatch[1]) },
-          weight: 5,
-        },
-        fallbackUsed: true,
-      };
-    }
-
-    const dailyMatch = lower.match(/max(?:imum)?\s+(\d+)\s+(?:daily|per day|hours|periods)/);
-    if (dailyMatch) {
-      return {
-        status: 'PROPOSAL',
-        constraint: {
-          code: 'MAX_FACULTY_DAILY_HOURS',
-          type: 'HARD',
-          scope,
-          target,
-          parameters: { maximumPeriods: Number(dailyMatch[1]) },
-          weight: 5,
-        },
-        fallbackUsed: true,
-      };
-    }
-
-    if (lower.includes('avoid gap') || lower.includes('no gap')) {
+    // 5. Avoid gaps
+    if (lower.includes('avoid gap') || lower.includes('no gap') || lower.includes('gaps')) {
       return {
         status: 'PROPOSAL',
         constraint: {
           code: 'AVOID_GAPS',
-          type: 'SOFT',
+          name: registry.AVOID_GAPS.name,
+          type: lower.includes('must') || lower.includes('hard') ? 'HARD' : 'SOFT',
           scope: 'COLLEGE',
           target: {},
           parameters: { maxGapsPerDay: 0 },
@@ -87,12 +149,12 @@ class GeminiConstraintService {
 
     return {
       status: 'NO_SUPPORTED_CONSTRAINT',
-      message: 'GEMINI_API_KEY is not configured and no local rule pattern matched.',
+      message: 'Could not match a supported constraint rule. Try e.g. "Max 3 consecutive lectures", "Max 4 periods per day", "Minimum break after 3 lectures", or "Avoid gaps".',
     };
   }
 
   /**
-   * Parse natural language into structured proposal using local entity resolution.
+   * Parse natural language into structured proposal using Gemini with deterministic fallback.
    */
   async parseConstraint(naturalLanguage) {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -112,7 +174,7 @@ class GeminiConstraintService {
       Analyze the input and return a JSON object with a single "status" field and corresponding data.
       
       Status options:
-      - "PROPOSAL": If you successfully matched a rule. Return the "constraint" object with "code", "type" (HARD/SOFT), "scope", "targetName" (extract the entity name verbatim), "parameters", and "weight".
+      - "PROPOSAL": If you successfully matched a rule. Return the "constraint" object with "code", "type" (HARD/SOFT), "scope", "targetName" (extract the entity name verbatim if targeted, omit for COLLEGE), "parameters", and "weight".
       - "NEEDS_CLARIFICATION": If the rule is valid but missing crucial details (e.g. duration, which faculty). Return a "questions" array of strings.
       - "NO_SUPPORTED_CONSTRAINT": If the user describes a rule not in the allowed codes list.
       - "INVALID_OUTPUT": If the input makes no sense for scheduling.
@@ -121,8 +183,9 @@ class GeminiConstraintService {
     `;
 
     try {
-      const response = await this.ai.models.generateContent({
-        model: 'gemini-3.6-flash',
+      const client = this._getAiClient();
+      const response = await client.models.generateContent({
+        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
         contents: naturalLanguage,
         config: {
           systemInstruction: systemPrompt,
@@ -132,7 +195,7 @@ class GeminiConstraintService {
             properties: {
               status: {
                 type: 'STRING',
-                enum: ['PROPOSAL', 'NEEDS_CLARIFICATION', 'NO_SUPPORTED_CONSTRAINT', 'INVALID_OUTPUT']
+                enum: ['PROPOSAL', 'NEEDS_CLARIFICATION', 'NO_SUPPORTED_CONSTRAINT', 'INVALID_OUTPUT'],
               },
               constraint: {
                 type: 'OBJECT',
@@ -142,67 +205,68 @@ class GeminiConstraintService {
                   scope: { type: 'STRING' },
                   targetName: { type: 'STRING' },
                   parameters: { type: 'OBJECT' },
-                  weight: { type: 'INTEGER' }
-                }
+                  weight: { type: 'INTEGER' },
+                },
               },
               questions: {
                 type: 'ARRAY',
-                items: { type: 'STRING' }
-              }
+                items: { type: 'STRING' },
+              },
             },
-            required: ['status']
-          }
-        }
+            required: ['status'],
+          },
+        },
       });
 
-      const parsed = JSON.parse(response.text);
+      const parsed = JSON.parse(String(response.text || '').replace(/```json|```/g, '').trim());
 
-      if (parsed.status === 'PROPOSAL' && parsed.constraint && parsed.constraint.targetName) {
-        // Perform LOCAL ENTITY RESOLUTION
-        const resolved = await this.resolveEntityLocally(parsed.constraint.scope, parsed.constraint.targetName);
-        
-        if (resolved.status === 'ENTITY_AMBIGUOUS') {
-          return {
-            status: 'ENTITY_AMBIGUOUS',
-            message: `The name "${parsed.constraint.targetName}" is ambiguous.`,
-            matches: resolved.matches
-          };
-        } else if (resolved.status === 'NOT_FOUND') {
-          return {
-            status: 'NEEDS_CLARIFICATION',
-            questions: [`Could not find any ${parsed.constraint.scope} matching "${parsed.constraint.targetName}". Please verify the name.`]
-          };
-        } else {
-          // Success
-          parsed.constraint.target = resolved.target;
-          delete parsed.constraint.targetName;
+      if (parsed.status === 'PROPOSAL' && parsed.constraint) {
+        if (!parsed.constraint.name && registry[parsed.constraint.code]) {
+          parsed.constraint.name = registry[parsed.constraint.code].name;
+        }
+        if (parsed.constraint.targetName) {
+          const resolved = await this.resolveEntityLocally(parsed.constraint.scope, parsed.constraint.targetName);
+
+          if (resolved.status === 'ENTITY_AMBIGUOUS') {
+            return {
+              status: 'ENTITY_AMBIGUOUS',
+              message: `The name "${parsed.constraint.targetName}" is ambiguous.`,
+              matches: resolved.matches,
+            };
+          } else if (resolved.status === 'NOT_FOUND') {
+            return {
+              status: 'NEEDS_CLARIFICATION',
+              questions: [`Could not find any ${parsed.constraint.scope} matching "${parsed.constraint.targetName}". Please verify the name.`],
+            };
+          } else {
+            parsed.constraint.target = resolved.target;
+            delete parsed.constraint.targetName;
+          }
         }
       }
 
       return parsed;
-
     } catch (error) {
-      console.error('Gemini parsing error:', error);
-      throw new Error('Failed to parse constraint with AI');
+      console.error('Gemini parsing error, falling back to local parser:', error.message || error);
+      return this.parseLocallyFallback(naturalLanguage);
     }
   }
 
   async resolveEntityLocally(scope, name) {
     if (scope === 'FACULTY') {
-      // Basic fuzzy match using regex
-      const matches = await Faculty.find({ name: { $regex: new RegExp(name, 'i') } }).lean();
-      
+      const escaped = String(name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matches = await Faculty.find({ name: { $regex: new RegExp(escaped, 'i') } }).lean();
+
       if (matches.length === 0) return { status: 'NOT_FOUND' };
       if (matches.length > 1) {
-        return { 
-          status: 'ENTITY_AMBIGUOUS', 
-          matches: matches.map(m => ({ id: m._id, name: m.name })) 
+        return {
+          status: 'ENTITY_AMBIGUOUS',
+          matches: matches.map((m) => ({ id: m._id, name: m.name })),
         };
       }
       return { status: 'RESOLVED', target: { facultyId: matches[0]._id } };
     }
-    // Implement other scopes (DEPARTMENT, DIVISION, etc.) as needed
-    return { status: 'RESOLVED', target: {} }; 
+    return { status: 'RESOLVED', target: {} };
   }
 }
 
