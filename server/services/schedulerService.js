@@ -5,6 +5,7 @@ const Resource = require('../models/Resource');
 const { TeachingSession } = require('../models/Subject');
 const Constraint = require('../models/Constraint');
 const Timetable = require('../models/Timetable');
+const { formatDateInTimeZone } = require('../utils/timezone');
 
 /**
  * Normalizes all database entities into a deterministic JSON structure
@@ -72,7 +73,7 @@ async function buildSchedulerInput(academicContext, options = {}) {
     const fid = l.facultyId.toString();
     if (!leavesMap.has(fid)) leavesMap.set(fid, []);
     leavesMap.get(fid).push({
-      date: l.date.toISOString().split('T')[0],
+      date: formatDateInTimeZone(l.date),
       type: l.type,
       fromPeriod: l.fromPeriod || '',
       toPeriod: l.toPeriod || '',

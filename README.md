@@ -56,8 +56,13 @@ LOG_LEVEL=info
 # Optional: Explicit Python binary path (defaults to scheduler/venv)
 # PYTHON_EXECUTABLE=/path/to/scheduler/venv/bin/python
 
+# Optional: College timezone for date-to-weekday mapping
+COLLEGE_TIMEZONE=Asia/Kolkata
+
 # Optional: Legacy Timetable OCR + AI Assistant
 GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_IMPORT_MODEL=gemini-3.5-flash
 # GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
 # GCS_BUCKET_NAME=your-gcs-bucket-for-pdf-ocr
 

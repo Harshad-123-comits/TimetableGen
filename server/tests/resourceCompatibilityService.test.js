@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 const resourceCompatibilityService = require('../services/resourceCompatibilityService');
-const Resource = require('../models/Resource');
 
 describe('Resource Compatibility Service', () => {
   let mockResource;

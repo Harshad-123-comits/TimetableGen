@@ -13,7 +13,7 @@ class ConstraintConflictAnalyzer {
     }
 
     // Basic heuristic checks
-    for (const [key, group] of Object.entries(grouped)) {
+    for (const [_key, group] of Object.entries(grouped)) {
       if (group.length > 1) {
         // e.g. Two HARD MAX_FACULTY_DAILY_HOURS for the same faculty
         if (group[0].code === 'MAX_FACULTY_DAILY_HOURS') {

@@ -1,4 +1,3 @@
-from ortools.sat.python import cp_model
 from models import Constraint
 from time_utils import time_to_minutes
 from objective import ObjectiveBuilder

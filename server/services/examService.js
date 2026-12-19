@@ -8,6 +8,7 @@ const { Subject } = require('../models/Subject');
 const Resource = require('../models/Resource');
 const { Faculty } = require('../models/Faculty');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const { getConstraintModel } = require('./geminiConfig');
 const { GoogleGenAI } = require('@google/genai');
 
 const EXAM_SOLVER_PATH = path.resolve(__dirname, '../../scheduler/exam_solver.py');
@@ -236,7 +237,7 @@ async function parseExamRuleWithAi(prompt) {
     try {
       const ai = new GoogleGenAI({ apiKey });
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: getConstraintModel(),
         contents: `Convert this exam scheduling rule into JSON with keys code (one of MIN_GAP_DAYS, MAX_EXAMS_PER_DAY, AVOID_DATE, AVOID_AFTERNOON, PREFER_MORNING, UNSUPPORTED_RULE), type (HARD or SOFT), weight (1-10), params (object), humanSummary (string). Rule: "${prompt}"`,
       });
       const parsed = JSON.parse(String(res.text || '').replace(/```json|```/g, '').trim());

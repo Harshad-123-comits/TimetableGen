@@ -20,19 +20,29 @@ async function startIsolatedApiServer() {
     process.env.CLIENT_URL = 'http://127.0.0.1:5179';
     const path = require('path');
     const mongoose = require(path.join(${JSON.stringify(ROOT)}, 'server/node_modules/mongoose'));
+    const { MongoMemoryServer } = require(path.join(${JSON.stringify(ROOT)}, 'server/node_modules/mongodb-memory-server'));
     const app = require(path.join(${JSON.stringify(ROOT)}, 'server/index'));
     const { seedDemoData } = require(path.join(${JSON.stringify(ROOT)}, 'server/scripts/seedDemo'));
     (async () => {
-      await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+      let memServer = null;
+      try {
+        await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 2000 });
+      } catch {
+        memServer = await MongoMemoryServer.create();
+        await mongoose.connect(memServer.getUri());
+      }
       await seedDemoData();
       const srv = app.listen(${API_PORT}, '127.0.0.1', () => {
         console.log('PW_API_READY');
       });
-      process.on('SIGTERM', async () => {
-        await mongoose.connection.dropDatabase().catch(() => {});
+      const cleanup = async () => {
+        if (!memServer) await mongoose.connection.dropDatabase().catch(() => {});
         await mongoose.disconnect().catch(() => {});
+        if (memServer) await memServer.stop().catch(() => {});
         srv.close(() => process.exit(0));
-      });
+      };
+      process.on('SIGTERM', cleanup);
+      process.on('SIGINT', cleanup);
     })().catch((e) => { console.error(e); process.exit(1); });
   `;
 

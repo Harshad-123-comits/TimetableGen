@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, hardening]
   pull_request:
-    branches: [main]
+    branches: [main, hardening]
 
 jobs:
   client:
@@ -43,13 +43,18 @@ jobs:
           python3 -m venv scheduler/venv
           scheduler/venv/bin/pip install --upgrade pip
           scheduler/venv/bin/pip install -r scheduler/requirements.txt
-          scheduler/venv/bin/pip install pytest
+          scheduler/venv/bin/pip install pytest ruff
+      - name: Lint and compile-check scheduler
+        run: |
+          scheduler/venv/bin/python -m compileall -q scheduler
+          scheduler/venv/bin/ruff check scheduler
       - name: Run scheduler pytest
         run: scheduler/venv/bin/python -m pytest scheduler/
-      - name: Install server deps & run Jest
+      - name: Install server deps, lint, & run Jest
         working-directory: server
         run: |
           npm ci
+          npm run lint
           npm test
 
   docker-build:

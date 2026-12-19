@@ -12,12 +12,12 @@ let mongoServer;
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
-});
+}, 30000);
 
 afterAll(async () => {
   await mongoose.disconnect();
-  await mongoServer.stop();
-});
+  if (mongoServer) await mongoServer.stop();
+}, 30000);
 
 describe('Phase 7: Deployment Config, Health Checks, Solver Queue & Async Jobs', () => {
   it('honours process.env.PYTHON_EXECUTABLE in getPythonExecutable()', () => {
@@ -44,6 +44,15 @@ describe('Phase 7: Deployment Config, Health Checks, Solver Queue & Async Jobs',
         maxConcurrent: expect.any(Number),
       })
     );
+    expect(res.body.ai).toEqual(
+      expect.objectContaining({
+        configured: expect.any(Boolean),
+        constraintModel: expect.any(String),
+        importModel: expect.any(String),
+      })
+    );
+    expect(Object.prototype.hasOwnProperty.call(res.body.ai, 'lastSuccessfulCheck')).toBe(true);
+    expect(JSON.stringify(res.body.ai)).not.toMatch(/AIza/);
   });
 
   it('GET /api/health returns 503 when PYTHON_EXECUTABLE is invalid', async () => {

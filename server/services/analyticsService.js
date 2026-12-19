@@ -5,10 +5,7 @@ function computeAnalytics(timetable, schedulerInput) {
   const { configuration, faculty, resources, sessions } = schedulerInput;
   
   // Create quick lookups
-  const facultyMap = new Map(faculty.map(f => [f.id, f]));
-  const resourceMap = new Map(resources.map(r => [r.id, r]));
   const sessionMap = new Map(sessions.map(s => [s.id, s]));
-  const periodMap = new Map(configuration.periods.map(p => [p.id, p]));
   
   const facultyStats = new Map();
   const resourceStats = new Map();

@@ -1,4 +1,4 @@
-from typing import List, Dict, Set
+from typing import List, Dict
 from models import Diagnostic, SchedulerInput
 from time_utils import time_to_minutes, get_weekday
 
@@ -80,7 +80,7 @@ def analyze_infeasibility(data: SchedulerInput) -> List[Diagnostic]:
         if not f:
             continue
         mandatory = set(f.mandatoryBreakPeriods or [])
-        leave_days_full = {get_weekday(l.date) for l in f.leaves if not l.fromPeriod and not l.toPeriod}
+        leave_days_full = {get_weekday(lv.date) for lv in f.leaves if not lv.fromPeriod and not lv.toPeriod}
         avail_count = 0
         for a in f.availability:
             if a.day in leave_days_full:

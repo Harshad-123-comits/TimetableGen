@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-const ConstraintProposalPreview = ({ proposal, originalInput, onApprove, onReject, isLoading }) => {
+const ConstraintProposalPreview = ({ proposal, originalInput: _originalInput, onApprove, onReject, isLoading }) => {
   const [editedProposal, setEditedProposal] = useState({ ...proposal });
 
   const handleChange = (field, value) => {

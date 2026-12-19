@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { schedulerApi } from '../services/schedulerApi';
 import { academicApi } from '../services/entityApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const STATUS_BADGE = {
   PUBLISHED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',

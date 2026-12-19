@@ -2,27 +2,56 @@ const { GoogleGenAI } = require('@google/genai');
 const FacultyModule = require('../models/Faculty');
 const Faculty = FacultyModule.Faculty || FacultyModule;
 const { registry } = require('./constraintRegistry');
+const {
+  isGeminiConfigured,
+  getConstraintModel,
+  recordGeminiSuccess,
+  classifyGeminiError,
+} = require('./geminiConfig');
+
+const HONORIFIC_TOKENS = new Set(['prof', 'prof.', 'dr', 'dr.', 'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.', 'miss', 'sir', 'madam']);
+
+const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const containsWord = (haystackLower, token) => {
+  const clean = escapeRegex(token.toLowerCase());
+  if (!clean) return false;
+  return new RegExp(`(?:^|[^a-z0-9])${clean}(?:$|[^a-z0-9])`, 'i').test(haystackLower);
+};
 
 class GeminiConstraintService {
   constructor() {
-    this._lastApiKey = process.env.GEMINI_API_KEY || 'test-key';
-    this.ai = new GoogleGenAI({ apiKey: this._lastApiKey });
+    this._lastApiKey = null;
+    this._realClient = null;
+    this.ai = {
+      models: {
+        generateContent: (params) => this._getRealAiClient().models.generateContent(params),
+      },
+    };
   }
 
-  _getAiClient() {
-    const currentKey = process.env.GEMINI_API_KEY || 'test-key';
-    if (currentKey !== 'test-key' && currentKey !== this._lastApiKey) {
-      this._lastApiKey = currentKey;
-      this.ai = new GoogleGenAI({ apiKey: currentKey });
+  _getRealAiClient() {
+    const currentKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!currentKey || currentKey === 'your_gemini_api_key_here') {
+      throw new Error('GEMINI_API_KEY is not configured');
     }
-    return this.ai;
+    if (!this._realClient || currentKey !== this._lastApiKey) {
+      this._lastApiKey = currentKey;
+      this._realClient = new GoogleGenAI({ apiKey: currentKey });
+    }
+    return this._realClient;
   }
 
-  async parseLocallyFallback(naturalLanguage) {
+  async parseLocallyFallback(naturalLanguage, meta = {}) {
     const text = String(naturalLanguage || '').trim();
     const lower = text.toLowerCase();
+    const fallbackMeta = {
+      fallbackUsed: true,
+      ...(meta.notice ? { notice: meta.notice } : {}),
+      ...(meta.aiError ? { aiError: meta.aiError } : {}),
+    };
 
-    // Safely try matching an active faculty name in DB
+    // Safely try matching active faculty names in DB without guessing across ambiguous candidates
     let allFac = [];
     try {
       const q = Faculty.find({ isActive: true });
@@ -37,11 +66,35 @@ class GeminiConstraintService {
       allFac = [];
     }
 
-    const matchedFac = (allFac || []).find((f) => {
-      if (!f?.name) return false;
-      const parts = f.name.toLowerCase().split(/\s+/).filter((p) => p.length > 2);
-      return lower.includes(f.name.toLowerCase()) || parts.some((p) => lower.includes(p));
-    });
+    const matchedFacList = [];
+    const exactMatchedList = [];
+    for (const f of allFac || []) {
+      if (!f?.name) continue;
+      const fullLower = f.name.toLowerCase().trim();
+      const parts = fullLower
+        .split(/\s+/)
+        .map((p) => p.replace(/\.$/, ''))
+        .filter((p) => p.length > 2 && !HONORIFIC_TOKENS.has(p));
+
+      const fullMatch = containsWord(lower, fullLower);
+      const partMatch = parts.some((p) => containsWord(lower, p));
+      if (fullMatch) exactMatchedList.push(f);
+      if (fullMatch || partMatch) matchedFacList.push(f);
+    }
+
+    let matchedFac = null;
+    if (exactMatchedList.length === 1) {
+      matchedFac = exactMatchedList[0];
+    } else if (matchedFacList.length > 1) {
+      return {
+        status: 'ENTITY_AMBIGUOUS',
+        message: `Multiple faculty members match the input "${text}". Please select one candidate.`,
+        matches: matchedFacList.map((m) => ({ id: m._id, name: m.name })),
+        ...fallbackMeta,
+      };
+    } else if (matchedFacList.length === 1) {
+      matchedFac = matchedFacList[0];
+    }
 
     const target = matchedFac ? { facultyId: matchedFac._id } : {};
     const scope = matchedFac ? 'FACULTY' : 'COLLEGE';
@@ -63,7 +116,7 @@ class GeminiConstraintService {
           parameters: { maximum: Math.max(1, maximum) },
           weight: 5,
         },
-        fallbackUsed: true,
+        ...fallbackMeta,
       };
     }
 
@@ -85,7 +138,7 @@ class GeminiConstraintService {
           },
           weight: 6,
         },
-        fallbackUsed: true,
+        ...fallbackMeta,
       };
     }
 
@@ -103,7 +156,7 @@ class GeminiConstraintService {
           parameters: { maximumPeriods: Math.max(1, Number(dailyMatch[1])) },
           weight: 5,
         },
-        fallbackUsed: true,
+        ...fallbackMeta,
       };
     }
 
@@ -126,7 +179,7 @@ class GeminiConstraintService {
           parameters: { endTime },
           weight: 8,
         },
-        fallbackUsed: true,
+        ...fallbackMeta,
       };
     }
 
@@ -143,13 +196,15 @@ class GeminiConstraintService {
           parameters: { maxGapsPerDay: 0 },
           weight: 5,
         },
-        fallbackUsed: true,
+        ...fallbackMeta,
       };
     }
 
     return {
       status: 'NO_SUPPORTED_CONSTRAINT',
       message: 'Could not match a supported constraint rule. Try e.g. "Max 3 consecutive lectures", "Max 4 periods per day", "Minimum break after 3 lectures", or "Avoid gaps".',
+      ...(meta.notice ? { notice: meta.notice } : {}),
+      ...(meta.aiError ? { aiError: meta.aiError } : {}),
     };
   }
 
@@ -157,9 +212,10 @@ class GeminiConstraintService {
    * Parse natural language into structured proposal using Gemini with deterministic fallback.
    */
   async parseConstraint(naturalLanguage) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === 'your_gemini_api_key_here') {
-      return this.parseLocallyFallback(naturalLanguage);
+    if (!isGeminiConfigured()) {
+      return this.parseLocallyFallback(naturalLanguage, {
+        notice: 'AI unavailable, using rule-based parser',
+      });
     }
 
     const validCodes = Object.keys(registry);
@@ -182,10 +238,10 @@ class GeminiConstraintService {
       Never guess the actual MongoDB Object IDs. Just extract the targetName exactly as written (e.g. "Prof. Patil").
     `;
 
+    const modelName = getConstraintModel();
     try {
-      const client = this._getAiClient();
-      const response = await client.models.generateContent({
-        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+      const response = await this.ai.models.generateContent({
+        model: modelName,
         contents: naturalLanguage,
         config: {
           systemInstruction: systemPrompt,
@@ -245,10 +301,15 @@ class GeminiConstraintService {
         }
       }
 
+      recordGeminiSuccess('constraint_parse', modelName);
       return parsed;
     } catch (error) {
-      console.error('Gemini parsing error, falling back to local parser:', error.message || error);
-      return this.parseLocallyFallback(naturalLanguage);
+      const aiError = classifyGeminiError(error, 'GEMINI_MODEL');
+      console.error('Gemini parsing error, falling back to rule-based parser:', aiError.code);
+      return this.parseLocallyFallback(naturalLanguage, {
+        notice: `AI unavailable, using rule-based parser: ${aiError.message}`,
+        aiError,
+      });
     }
   }
 

@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { subjectApi, academicApi, facultyApi, resourceApi } from '../services/entityApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const unwrap = (res) => (Array.isArray(res) ? res : res?.data || []);
 

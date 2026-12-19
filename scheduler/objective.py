@@ -1,6 +1,6 @@
 from ortools.sat.python import cp_model
-from typing import List, Dict, Any, Tuple
-from models import SchedulerInput, Constraint
+from typing import List, Tuple
+from models import SchedulerInput
 from candidate_generator import Candidate
 from variables import VariableManager
 

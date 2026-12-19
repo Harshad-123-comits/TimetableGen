@@ -1,16 +1,9 @@
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const { getWeekdayFromDate } = require('../utils/timezone');
 
 const timeToMinutes = (timeStr) => {
   if (!timeStr || typeof timeStr !== 'string' || !timeStr.includes(':')) return 0;
   const [h, m] = timeStr.split(':').map(Number);
   return h * 60 + m;
-};
-
-const getWeekdayFromDate = (dateStr) => {
-  if (!dateStr) return '';
-  const dt = new Date(`${dateStr}T00:00:00Z`);
-  if (Number.isNaN(dt.getTime())) return '';
-  return WEEKDAYS[dt.getUTCDay()];
 };
 
 const gapCrossesBreak = (currEnd, nextStart, breaks) => {
@@ -89,6 +82,12 @@ function validateTimetableHardened(timetableJson, schedulerInput, options = {}) 
     endMins: timeToMinutes(b.endTime),
   }));
   const runs = getConsecutiveRuns(allPeriods, breaks);
+  const dayScheduleMap = new Map();
+  for (const ds of configuration.daySchedules || []) {
+    if (Array.isArray(ds.enabledPeriodIds) && ds.enabledPeriodIds.length > 0) {
+      dayScheduleMap.set(ds.day, new Set(ds.enabledPeriodIds));
+    }
+  }
 
   const sessionMap = new Map(sessions.map((s) => [s.id.toString(), s]));
   const facultyMap = new Map(faculty.map((f) => [f.id.toString(), f]));
@@ -158,7 +157,7 @@ function validateTimetableHardened(timetableJson, schedulerInput, options = {}) 
     const fac = facultyMap.get(facId);
     if (!fac) throw makeError(`Unknown faculty ${entry.facultyId}`, 'UNKNOWN_FACULTY');
 
-    if (session.eligibleFacultyIds?.length && !session.eligibleFacultyIds.includes(facId)) {
+    if (session.eligibleFacultyIds?.length && !session.eligibleFacultyIds.map(String).includes(facId)) {
       throw makeError(`Faculty ${fac.name} is not eligible for session ${session.id}`, 'FACULTY_NOT_ELIGIBLE');
     }
 
@@ -167,6 +166,15 @@ function validateTimetableHardened(timetableJson, schedulerInput, options = {}) 
 
     if (!configuration.days.includes(entry.day)) {
       throw makeError(`Invalid day ${entry.day}`, 'INVALID_DAY');
+    }
+
+    const allowedDayPeriods = dayScheduleMap.get(entry.day);
+    if (allowedDayPeriods) {
+      for (const pid of entry.periodIds || []) {
+        if (!allowedDayPeriods.has(pid)) {
+          throw makeError(`Period ${pid} is disabled on ${entry.day} by daySchedules`, 'DAY_SCHEDULE_PERIOD_DISABLED');
+        }
+      }
     }
 
     // 1. Duration, Period Validity, Consecutive & Break Check
@@ -457,14 +465,34 @@ function validateTimetableHardened(timetableJson, schedulerInput, options = {}) 
       }
     } else if (c.code === 'MAX_CONSECUTIVE_LECTURES') {
       const k = c.parameters?.maximum ?? 3;
-      const targets = matchingFacultyIds(c, faculty);
-      for (const fid of targets) {
-        for (const day of configuration.days) {
-          const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
-          for (const run of runs) {
-            for (let i = 0; i <= run.length - (k + 1); i++) {
-              if (run.slice(i, i + k + 1).every((idx) => idxSet.has(idx))) {
-                throw makeError(`Constraint MAX_CONSECUTIVE_LECTURES (${k}) exceeded on ${day}`, 'CONSTRAINT_VIOLATION');
+      if (['FACULTY', 'DEPARTMENT', 'COLLEGE'].includes(c.scope)) {
+        const targets = matchingFacultyIds(c, faculty);
+        for (const fid of targets) {
+          for (const day of configuration.days) {
+            const idxSet = facDayIndices.get(`${fid}-${day}`) || new Set();
+            for (const run of runs) {
+              for (let i = 0; i <= run.length - (k + 1); i++) {
+                if (run.slice(i, i + k + 1).every((idx) => idxSet.has(idx))) {
+                  throw makeError(`Constraint MAX_CONSECUTIVE_LECTURES (${k}) exceeded on ${day}`, 'CONSTRAINT_VIOLATION');
+                }
+              }
+            }
+          }
+        }
+      }
+      if (['DIVISION', 'COLLEGE'].includes(c.scope)) {
+        const targetDivs =
+          c.scope === 'DIVISION' && c.target?.divisionId
+            ? [c.target.divisionId.toString()]
+            : divisions.map((d) => d.id.toString());
+        for (const divId of targetDivs) {
+          for (const day of configuration.days) {
+            const idxSet = divDayIndices.get(`${divId}-${day}`) || new Set();
+            for (const run of runs) {
+              for (let i = 0; i <= run.length - (k + 1); i++) {
+                if (run.slice(i, i + k + 1).every((idx) => idxSet.has(idx))) {
+                  throw makeError(`Constraint MAX_CONSECUTIVE_LECTURES (${k}) exceeded for division on ${day}`, 'CONSTRAINT_VIOLATION');
+                }
               }
             }
           }

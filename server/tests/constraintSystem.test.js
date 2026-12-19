@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { registry } = require('../services/constraintRegistry');
 const constraintValidationService = require('../services/constraintValidationService');
 const geminiConstraintService = require('../services/geminiConstraintService');
 const constraintConflictAnalyzer = require('../services/constraintConflictAnalyzer');
@@ -167,6 +166,44 @@ describe('Constraint System Phase 7 Tests', () => {
       expect(result.constraint.scope).toBe('COLLEGE');
       expect(result.constraint.parameters.maximum).toBe(3);
       expect(result.fallbackUsed).toBe(true);
+      expect(result.aiError?.code).toBe('GEMINI_MODEL_NOT_FOUND');
+      expect(result.aiError?.envVar).toBe('GEMINI_MODEL');
+      expect(result.notice).toMatch(/AI unavailable, using rule-based parser/i);
+    });
+
+    test('Should explicitly report rule-based parser notice when GEMINI_API_KEY is absent', async () => {
+      const saved = process.env.GEMINI_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      Faculty.find.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+      try {
+        const result = await geminiConstraintService.parseConstraint('Max 2 consecutive lectures');
+        expect(result.status).toBe('PROPOSAL');
+        expect(result.fallbackUsed).toBe(true);
+        expect(result.notice).toBe('AI unavailable, using rule-based parser');
+        expect(mockGenerateContent).not.toHaveBeenCalled();
+      } finally {
+        process.env.GEMINI_API_KEY = saved;
+      }
+    });
+
+    test('Should return ENTITY_AMBIGUOUS in parseLocallyFallback when multiple faculty match instead of guessing', async () => {
+      Faculty.find.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            { _id: 'f1', name: 'Prof. Rajesh Patil' },
+            { _id: 'f2', name: 'Dr. Suresh Patil' },
+          ]),
+        }),
+      });
+
+      const result = await geminiConstraintService.parseLocallyFallback('No more than 2 consecutive lectures for Patil');
+      expect(result.status).toBe('ENTITY_AMBIGUOUS');
+      expect(result.matches).toHaveLength(2);
+      expect(result.matches.map((m) => m.name)).toEqual(['Prof. Rajesh Patil', 'Dr. Suresh Patil']);
     });
   });
 });

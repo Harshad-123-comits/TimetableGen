@@ -273,13 +273,18 @@ def apply_faculty_workload_and_breaks(model: cp_model.CpModel, var_manager: Vari
                     if not div_id:
                         continue
                     for day in data.configuration.days:
+                        busy_by_p: Dict[int, cp_model.IntVar] = {}
+                        for p_idx in range(len(periods)):
+                            s_vars = div_slot_vars.get((div_id, day, p_idx), [])
+                            if s_vars:
+                                b_var = model.NewBoolVar(f"divconsec_{div_id}_{day}_{p_idx}_{c.id}")
+                                model.AddMaxEquality(b_var, s_vars)
+                                busy_by_p[p_idx] = b_var
                         for run in runs:
                             if len(run) > k:
                                 for start in range(len(run) - k):
                                     window = run[start : start + k + 1]
-                                    w_vars = []
-                                    for p_idx in window:
-                                        w_vars.extend(div_slot_vars.get((div_id, day, p_idx), []))
+                                    w_vars = [busy_by_p[p_idx] for p_idx in window if p_idx in busy_by_p]
                                     if len(w_vars) > k:
                                         model.Add(sum(w_vars) <= k)
 

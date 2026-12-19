@@ -3,12 +3,14 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const { checkSolverHealth } = require('../config/python');
 const solverQueue = require('../services/solverQueue');
+const { getAiHealthStatus } = require('../services/geminiConfig');
 const logger = require('../utils/logger');
 
 router.get('/', async (req, res) => {
   const dbStatus = mongoose.connection.readyState === 1 ? 'connected' : 'disconnected';
   const solver = await checkSolverHealth();
   const queue = solverQueue.getStats();
+  const ai = getAiHealthStatus();
   const log = req.log || logger;
 
   if (dbStatus !== 'connected' || !solver.available) {
@@ -19,6 +21,7 @@ router.get('/', async (req, res) => {
       solver: solver.available ? 'available' : 'unavailable',
       solverReason: solver.reason,
       queue,
+      ai,
     });
   }
 
@@ -27,6 +30,7 @@ router.get('/', async (req, res) => {
     database: dbStatus,
     solver: 'available',
     queue,
+    ai,
   });
 });
 

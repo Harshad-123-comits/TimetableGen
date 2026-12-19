@@ -23,7 +23,7 @@ import WizardShell from '../components/wizard/WizardShell';
 import ContextSelector from '../components/wizard/ContextSelector';
 import { examApi } from '../services/examApi';
 import { schedulerApi } from '../services/schedulerApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { LoadingState, ErrorState, EmptyState } from '../components/common/PageState';
 
 const STEPS = [

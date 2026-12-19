@@ -63,27 +63,48 @@ async function resolveEntities(proposal, academicContext = {}) {
       }).lean();
     } else if (ent.type === 'DAY') {
       if (config && Array.isArray(config.workingDays)) {
-        const matchingDay = config.workingDays.find(
-          (d) =>
-            d.toLowerCase() === ent.rawText.toLowerCase() ||
-            d.toLowerCase().startsWith(ent.rawText.toLowerCase())
-        );
-        if (matchingDay) {
+        const needle = String(ent.rawText || '').trim().toLowerCase();
+        const exactDays = config.workingDays.filter((d) => d.toLowerCase() === needle);
+        const dayMatches = exactDays.length > 0
+          ? exactDays
+          : config.workingDays.filter((d) => d.toLowerCase().startsWith(needle));
+        if (dayMatches.length === 1) {
           ent.status = 'RESOLVED';
-          ent.resolvedValue = matchingDay;
+          ent.resolvedValue = dayMatches[0];
+          ent.matches = [{ id: dayMatches[0], name: dayMatches[0] }];
+        } else if (dayMatches.length > 1) {
+          ent.status = 'AMBIGUOUS';
+          ent.matches = dayMatches.map((d) => ({ id: d, name: d }));
         }
       }
       continue;
     } else if (ent.type === 'PERIOD') {
       if (config && Array.isArray(config.periods)) {
-        const matchingPeriod = config.periods.find(
+        const needle = String(ent.rawText || '').trim().toLowerCase();
+        const exactPeriods = config.periods.filter(
           (p) =>
-            p.startTime?.includes(ent.rawText) ||
-            p.name?.toLowerCase().includes(ent.rawText.toLowerCase())
+            p.id?.toLowerCase() === needle ||
+            p.name?.toLowerCase() === needle ||
+            p.startTime?.toLowerCase() === needle
         );
-        if (matchingPeriod) {
+        const periodMatches = exactPeriods.length > 0
+          ? exactPeriods
+          : config.periods.filter(
+              (p) =>
+                p.startTime?.includes(ent.rawText) ||
+                p.name?.toLowerCase().includes(needle)
+            );
+        if (periodMatches.length === 1) {
+          const matchingPeriod = periodMatches[0];
           ent.status = 'RESOLVED';
           ent.resolvedValue = matchingPeriod.id || (matchingPeriod._id ? matchingPeriod._id.toString() : matchingPeriod.name);
+          ent.matches = [{ id: ent.resolvedValue, name: matchingPeriod.name || matchingPeriod.startTime }];
+        } else if (periodMatches.length > 1) {
+          ent.status = 'AMBIGUOUS';
+          ent.matches = periodMatches.map((p) => ({
+            id: p.id || (p._id ? p._id.toString() : p.name),
+            name: `${p.name || p.id} (${p.startTime || ''})`.trim(),
+          }));
         }
       }
       continue;

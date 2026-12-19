@@ -4,7 +4,6 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const exportRouter = require('../routes/export');
 const Timetable = require('../models/Timetable');
-const CollegeConfig = require('../models/CollegeConfig');
 
 // We don't want to actually download/stream standard files to disk in tests, supertest handles the stream.
 // Just need to ensure headers and 200 OK.

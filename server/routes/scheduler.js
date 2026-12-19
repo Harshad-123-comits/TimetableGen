@@ -1270,7 +1270,7 @@ router.get('/timetables/:id/audit', protect, authorize('ADMIN', 'HOD'), async (r
 router.post('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   try {
     const result = await computeImpactReport({
-      ...(req.body || {}),
+      ...req.body,
       userId: req.user?._id,
     });
     return res.json(result);

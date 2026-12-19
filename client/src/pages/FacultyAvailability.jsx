@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { facultyApi, configApi } from '../services/entityApi';
 import { toast } from 'react-hot-toast';
@@ -17,16 +17,7 @@ const FacultyAvailability = () => {
   const [grid, setGrid] = useState({});
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    if (!facultyId) {
-      toast.error('No faculty selected');
-      navigate('/faculty');
-      return;
-    }
-    fetchData();
-  }, [facultyId]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
       const [configRes, availRes] = await Promise.all([
@@ -81,7 +72,16 @@ const FacultyAvailability = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [facultyId]);
+
+  useEffect(() => {
+    if (!facultyId) {
+      toast.error('No faculty selected');
+      navigate('/faculty');
+      return;
+    }
+    fetchData();
+  }, [facultyId, navigate, fetchData]);
 
   const toggleCell = (day, period) => {
     setGrid(prev => ({

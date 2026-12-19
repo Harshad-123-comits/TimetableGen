@@ -4,7 +4,7 @@ import { facultyApi, academicApi, subjectApi } from '../services/entityApi';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { toast } from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const unwrap = (res) => (Array.isArray(res) ? res : res?.data || []);
 

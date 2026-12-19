@@ -1,6 +1,12 @@
 const { GoogleGenAI } = require('@google/genai');
 const { z } = require('zod');
 const { AppError } = require('../middleware/errorMiddleware');
+const {
+  isGeminiConfigured,
+  getImportModel,
+  recordGeminiSuccess,
+  classifyGeminiError,
+} = require('./geminiConfig');
 
 const ReferenceSchema = z
   .object({
@@ -46,8 +52,9 @@ const withTimeout = async (promise, ms) => {
 };
 
 async function generateImportProposal(ocrResult, options = {}) {
+  const configured = isGeminiConfigured();
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
+  if (!options.aiClient && !configured) {
     throw new AppError(
       'GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in your environment to enable AI timetable extraction.',
       503,
@@ -58,6 +65,7 @@ async function generateImportProposal(ocrResult, options = {}) {
   const ai = options.aiClient || new GoogleGenAI({ apiKey });
   const timeoutMs = options.timeoutMs || GEMINI_TIMEOUT_MS;
   const maxRetries = options.maxRetries ?? GEMINI_MAX_RETRIES;
+  const modelName = getImportModel();
 
   const schema = {
     type: 'OBJECT',
@@ -100,7 +108,7 @@ async function generateImportProposal(ocrResult, options = {}) {
     try {
       const response = await withTimeout(
         ai.models.generateContent({
-          model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+          model: modelName,
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -113,17 +121,15 @@ async function generateImportProposal(ocrResult, options = {}) {
       const rawText = typeof response.text === 'function' ? response.text() : response.text;
       const parsedJson = JSON.parse(rawText);
       const validated = ImportProposalSchema.parse(parsedJson);
+      recordGeminiSuccess('import_parse', modelName);
       return validated;
     } catch (error) {
       lastError = error;
     }
   }
 
-  throw new AppError(
-    `Failed to generate valid import proposal from Gemini: ${lastError?.message || 'Unknown error'}`,
-    502,
-    'GEMINI_PARSE_ERROR'
-  );
+  const diag = classifyGeminiError(lastError, 'GEMINI_IMPORT_MODEL');
+  throw new AppError(diag.message, diag.httpStatus, diag.code);
 }
 
 module.exports = {

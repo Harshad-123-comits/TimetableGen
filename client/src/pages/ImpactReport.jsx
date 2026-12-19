@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { GitBranch, Check, X, Play, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { schedulerApi } from '../services/schedulerApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { LoadingState, ErrorState, EmptyState } from '../components/common/PageState';
 
 const ImpactReport = () => {

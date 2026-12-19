@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { dashboardApi } from '../services/entityApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const STATUS_BADGE = {
   PUBLISHED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',

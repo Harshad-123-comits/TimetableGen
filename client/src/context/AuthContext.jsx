@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useState, useEffect, useCallback } from 'react';
 import { api, clearAuthStorage } from '../services/apiClient';
 
 const AuthContext = createContext(null);
@@ -134,11 +134,3 @@ export const AuthProvider = ({ children }) => {
 };
 
 export { AuthContext };
-
-export const useAuth = () => {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return ctx;
-};

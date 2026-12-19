@@ -16,7 +16,6 @@ let cseHodToken;
 let eceHodToken;
 let facToken;
 let cseDept;
-let eceDept;
 let sem;
 let divA;
 let fac1;
@@ -53,7 +52,7 @@ beforeEach(async () => {
   const yr = await AcademicYear.create({ name: '2026-27' });
   sem = await Semester.create({ name: 'Sem 5', academicYearId: yr._id });
   cseDept = await Department.create({ name: 'Computer Science', code: 'CSE' });
-  eceDept = await Department.create({ name: 'Electronics', code: 'ECE' });
+  await Department.create({ name: 'Electronics', code: 'ECE' });
   divA = await Division.create({ name: 'Div A', departmentId: cseDept._id, semesterId: sem._id });
 
   fac1 = await Faculty.create({ name: 'Dr. Sharma', employeeId: 'E1', departmentId: cseDept._id });

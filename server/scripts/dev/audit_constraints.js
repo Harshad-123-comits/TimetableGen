@@ -7,7 +7,7 @@ const pythonConstraintsFile = path.join(__dirname, '../scheduler/core/constraint
 let pythonCode = '';
 try {
   pythonCode = fs.readFileSync(pythonConstraintsFile, 'utf8');
-} catch (err) {
+} catch {
   // Try to find the file or just use main.py where constraints are defined
   const mainFile = path.join(__dirname, '../scheduler/main.py');
   if (fs.existsSync(mainFile)) {

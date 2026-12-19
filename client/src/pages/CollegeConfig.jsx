@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { configApi } from '../services/entityApi';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import toast from 'react-hot-toast';
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

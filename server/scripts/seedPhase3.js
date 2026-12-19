@@ -39,7 +39,7 @@ const seedPhase3 = async () => {
     const year = await AcademicYear.create({ name: '2026-27' });
     const sem = await Semester.create({ name: 'Semester 5', academicYearId: year._id });
     
-    const deptCSE = await Department.create({ name: 'Computer Science and Engineering', code: 'CSE' });
+    await Department.create({ name: 'Computer Science and Engineering', code: 'CSE' });
     const deptAIML = await Department.create({ name: 'Artificial Intelligence and Machine Learning', code: 'AIML' });
     
     const divA = await Division.create({ name: 'Division A', departmentId: deptAIML._id, semesterId: sem._id });

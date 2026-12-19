@@ -1,5 +1,5 @@
 from ortools.sat.python import cp_model
-from typing import List, Dict, Tuple
+from typing import List, Dict
 from candidate_generator import Candidate
 
 class VariableManager:

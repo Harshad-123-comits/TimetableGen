@@ -34,45 +34,58 @@ const csvUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
 });
 
-function parseCsvLine(line) {
-  const result = [];
+function parseCsvText(csvText) {
+  let text = String(csvText || '');
+  // Strip UTF-8 BOM if present
+  if (text.charCodeAt(0) === 0xfeff) {
+    text = text.slice(1);
+  }
+  const records = [];
+  let row = [];
   let current = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
+      if (inQuotes && text[i + 1] === '"') {
         current += '"';
         i += 1;
       } else {
         inQuotes = !inQuotes;
       }
     } else if (ch === ',' && !inQuotes) {
-      result.push(current.trim());
+      row.push(current.trim());
       current = '';
+    } else if ((ch === '\r' || ch === '\n') && !inQuotes) {
+      if (ch === '\r' && text[i + 1] === '\n') {
+        i += 1;
+      }
+      row.push(current.trim());
+      current = '';
+      if (row.some((cell) => cell !== '') && !row[0].startsWith('#')) {
+        records.push(row);
+      }
+      row = [];
     } else {
       current += ch;
     }
   }
-  result.push(current.trim());
-  return result;
-}
+  row.push(current.trim());
+  if (row.some((cell) => cell !== '') && !row[0].startsWith('#')) {
+    records.push(row);
+  }
 
-function parseCsvText(csvText) {
-  const lines = String(csvText || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#'));
-  if (lines.length < 2) return [];
-  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  if (records.length < 2) return [];
+  const headers = records[0].map((h) => h.trim());
   const rows = [];
-  for (let i = 1; i < lines.length; i += 1) {
-    const cols = parseCsvLine(lines[i]);
-    const row = {};
+  for (let i = 1; i < records.length; i += 1) {
+    const cols = records[i];
+    const obj = {};
     headers.forEach((h, idx) => {
-      row[h] = cols[idx] ?? '';
+      obj[h] = cols[idx] ?? '';
     });
-    rows.push(row);
+    rows.push(obj);
   }
   return rows;
 }
@@ -235,40 +248,60 @@ router.post(
           return;
         }
 
-        const divVal = row.divisionId
-          ? divisions.find((d) => String(d._id) === String(row.divisionId))
+        const divMatches = row.divisionId
+          ? divisions.filter((d) => String(d._id) === String(row.divisionId))
           : row.divisionName
-            ? divisions.find((d) => norm(d.name) === norm(row.divisionName))
-            : null;
+            ? divisions.filter((d) => norm(d.name) === norm(row.divisionName))
+            : [];
+        if ((row.divisionId || row.divisionName) && divMatches.length > 1) {
+          rowErrors.push({ row: rowNum, field: 'divisionName', value: row.divisionName || row.divisionId, message: `Ambiguous division '${row.divisionName || row.divisionId}' matched multiple divisions; use divisionId` });
+          return;
+        }
+        const divVal = divMatches[0] || null;
 
         const subjKey = row.subjectId || row.subjectCode || row.subject;
-        const subject = subjects.find(
+        const subjMatches = subjects.filter(
           (s) =>
             (String(s._id) === String(subjKey) || norm(s.code) === norm(subjKey) || norm(s.name) === norm(subjKey)) &&
             (!divVal || String(s.divisionId) === String(divVal._id))
         );
-        if (!subject) {
+        if (subjMatches.length === 0) {
           rowErrors.push({ row: rowNum, field: 'subjectCode', value: subjKey, message: `Unknown subject '${subjKey}'` });
           return;
         }
+        if (subjMatches.length > 1) {
+          rowErrors.push({ row: rowNum, field: 'subjectCode', value: subjKey, message: `Ambiguous subject '${subjKey}' matched multiple records; use subjectCode or subjectId` });
+          return;
+        }
+        const subject = subjMatches[0];
 
         const facKey = row.facultyId || row.facultyEmployeeId || row.faculty;
-        const fac = faculties.find(
+        const facMatches = faculties.filter(
           (f) => String(f._id) === String(facKey) || norm(f.employeeId) === norm(facKey) || norm(f.name) === norm(facKey)
         );
-        if (!fac) {
+        if (facMatches.length === 0) {
           rowErrors.push({ row: rowNum, field: 'facultyEmployeeId', value: facKey, message: `Unknown faculty '${facKey}'` });
           return;
         }
+        if (facMatches.length > 1) {
+          rowErrors.push({ row: rowNum, field: 'facultyEmployeeId', value: facKey, message: `Ambiguous faculty '${facKey}' matched ${facMatches.length} records; use facultyEmployeeId` });
+          return;
+        }
+        const fac = facMatches[0];
 
         const roomKey = row.resourceId || row.roomCode || row.room;
-        const resObj = resources.find(
+        const resMatches = resources.filter(
           (r) => String(r._id) === String(roomKey) || norm(r.code) === norm(roomKey) || norm(r.name) === norm(roomKey)
         );
-        if (!resObj) {
+        if (resMatches.length === 0) {
           rowErrors.push({ row: rowNum, field: 'roomCode', value: roomKey, message: `Unknown room '${roomKey}'` });
           return;
         }
+        if (resMatches.length > 1) {
+          rowErrors.push({ row: rowNum, field: 'roomCode', value: roomKey, message: `Ambiguous room '${roomKey}' matched multiple resources; use roomCode` });
+          return;
+        }
+        const resObj = resMatches[0];
 
         const usedIds = new Set(timetableEntries.map((e) => String(e.sessionId)));
         const candidateSessions = (schedulerInput.sessions || []).filter(
@@ -445,6 +478,7 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
     );
 
     const timetableEntries = [];
+    const usedSessionIds = new Set();
 
     for (const entry of session.geminiProposal?.entries || []) {
       const day = entityMap.get(`DAY:${entry.day}`)?.resolvedValue;
@@ -462,13 +496,16 @@ router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), a
         );
       }
 
-      const teachingSession = (schedulerInput.sessions || []).find((s) => {
+      const matchingSessions = (schedulerInput.sessions || []).filter((s) => {
         const facList = s.eligibleFacultyIds || s.facultyIds || [];
         return (
           facList.map(String).includes(String(facultyId)) &&
           String(s.subjectId) === String(subjectId)
         );
       });
+      const teachingSession =
+        matchingSessions.find((s) => !usedSessionIds.has(String(s.id))) || matchingSessions[0];
+      if (teachingSession) usedSessionIds.add(String(teachingSession.id));
 
       if (!teachingSession) {
         return res.status(400).json({

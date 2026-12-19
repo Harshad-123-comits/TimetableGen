@@ -24,7 +24,6 @@ const { AcademicYear, Semester, Department, Division } = require('../models/Acad
 const { Faculty, FacultyAvailability } = require('../models/Faculty');
 const Resource = require('../models/Resource');
 const ResourceType = require('../models/ResourceType');
-const { Subject } = require('../models/Subject');
 const SessionGenerationService = require('../services/sessionService');
 
 let mongoServer;
@@ -104,6 +103,27 @@ describe('Phase 5: Import (OCR + Gemini Schema Validation + Multi-Period Draft)'
     const proposal = await generateImportProposal({ pages: [{ text: 'DBMS' }] }, { aiClient: mockAi, maxRetries: 2 });
     expect(proposal.entries).toHaveLength(1);
     expect(mockAi.models.generateContent).toHaveBeenCalledTimes(2);
+
+    // Verify 404 / 401 / 429 error diagnostics name exact env vars to change
+    const err404Ai = { models: { generateContent: jest.fn().mockRejectedValue(Object.assign(new Error('Model not found'), { status: 404 })) } };
+    await expect(generateImportProposal({ pages: [] }, { aiClient: err404Ai, maxRetries: 0 })).rejects.toMatchObject({
+      code: 'GEMINI_MODEL_NOT_FOUND',
+      message: expect.stringMatching(/GEMINI_IMPORT_MODEL/),
+    });
+
+    const err401Ai = { models: { generateContent: jest.fn().mockRejectedValue(Object.assign(new Error('API key invalid'), { status: 401 })) } };
+    await expect(generateImportProposal({ pages: [] }, { aiClient: err401Ai, maxRetries: 0 })).rejects.toMatchObject({
+      code: 'GEMINI_INVALID_KEY',
+      message: expect.stringMatching(/GEMINI_API_KEY/),
+    });
+
+    const err429Ai = { models: { generateContent: jest.fn().mockRejectedValue(Object.assign(new Error('Quota exceeded'), { status: 429 })) } };
+    await expect(generateImportProposal({ pages: [] }, { aiClient: err429Ai, maxRetries: 0 })).rejects.toMatchObject({
+      code: 'GEMINI_QUOTA_EXCEEDED',
+      statusCode: 429,
+      message: expect.stringMatching(/GEMINI_API_KEY/),
+    });
+
     if (origKey !== undefined) process.env.GEMINI_API_KEY = origKey;
     else delete process.env.GEMINI_API_KEY;
   });

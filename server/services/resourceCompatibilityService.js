@@ -1,4 +1,3 @@
-const mongoose = require('mongoose');
 const Resource = require('../models/Resource');
 
 /**

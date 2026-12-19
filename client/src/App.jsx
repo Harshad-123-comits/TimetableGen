@@ -20,7 +20,8 @@ import {
 import toast, { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './context/useAuth';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import NotificationBell from './components/common/NotificationBell';
 import Login from './pages/Login';

@@ -8,22 +8,27 @@ const Constraint = require('../models/Constraint');
 const Timetable = require('../models/Timetable');
 const constraintConflictAnalyzer = require('./constraintConflictAnalyzer');
 const { isSolverSupported } = require('./constraintRegistry');
+const { getWeekdayFromDate } = require('../utils/timezone');
+const { timeToMinutes } = require('./timetableValidator');
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-function getWeekdayFromDate(d) {
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return '';
-  return WEEKDAYS[dt.getUTCDay()];
-}
+const hasBreakOrGap = (pA, pB, breaks) => {
+  if (!pA || !pB) return true;
+  if (pA.endTime !== pB.startTime) return true;
+  const aEnd = timeToMinutes(pA.endTime);
+  const bStart = timeToMinutes(pB.startTime);
+  return breaks.some((b) => timeToMinutes(b.startTime) < bStart && timeToMinutes(b.endTime) > aEnd);
+};
 
 function getAvailableSlotsForConfig(config) {
   const days = config?.workingDays || [];
-  const teachingPeriods = (config?.periods || []).filter(
-    (p) => p.enabled !== false && (p.type || 'TEACHING') === 'TEACHING'
-  );
+  const teachingPeriods = [...(config?.periods || [])]
+    .filter((p) => p.enabled !== false && (p.type || 'TEACHING') === 'TEACHING')
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   const dsMap = new Map((config?.daySchedules || []).map((ds) => [ds.day, new Set(ds.enabledPeriodIds || [])]));
+  const breaks = config?.breaks || [];
 
   let total = 0;
+  let maxContiguousBlock = 0;
   const slotsByDay = new Map();
   for (const day of days) {
     const allowedSet = dsMap.get(day);
@@ -32,8 +37,21 @@ function getAvailableSlotsForConfig(config) {
       : teachingPeriods;
     slotsByDay.set(day, dayPeriods);
     total += dayPeriods.length;
+
+    if (dayPeriods.length > 0) {
+      let runLen = 1;
+      for (let i = 0; i < dayPeriods.length - 1; i++) {
+        if (hasBreakOrGap(dayPeriods[i], dayPeriods[i + 1], breaks)) {
+          if (runLen > maxContiguousBlock) maxContiguousBlock = runLen;
+          runLen = 1;
+        } else {
+          runLen += 1;
+        }
+      }
+      if (runLen > maxContiguousBlock) maxContiguousBlock = runLen;
+    }
   }
-  return { total, teachingPeriods, slotsByDay };
+  return { total, teachingPeriods, slotsByDay, maxContiguousBlock };
 }
 
 /**
@@ -154,7 +172,7 @@ async function runPrecheck(academicContext) {
     };
   }
 
-  const { total: weeklySlots, teachingPeriods } = getAvailableSlotsForConfig(config);
+  const { total: weeklySlots, teachingPeriods, slotsByDay, maxContiguousBlock } = getAvailableSlotsForConfig(config);
   if ((config.workingDays || []).length === 0 || teachingPeriods.length === 0) {
     addItem(
       'ERROR',
@@ -360,6 +378,39 @@ async function runPrecheck(academicContext) {
         '/resources'
       );
     }
+
+    const dur = sess.durationPeriods || 1;
+    if (teachingPeriods.length > 0 && dur > maxContiguousBlock) {
+      addItem(
+        'ERROR',
+        'NO_VALID_TIME_BLOCK',
+        `${label} requires ${dur} contiguous period(s), but the largest unbroken period block in CollegeConfig is ${maxContiguousBlock}.`,
+        label,
+        'Adjust break placement or period duration in College Setup.',
+        '/college-config'
+      );
+    }
+
+    if (compatible.length > 0 && slotsByDay.size > 0) {
+      const hasAnyFreeResourceSlot = compatible.some((r) => {
+        const occupied = fixedResSlots.get(String(r._id)) || new Set();
+        for (const [day, dayPeriods] of slotsByDay.entries()) {
+          const freeInDay = dayPeriods.filter((p) => !occupied.has(`${day}-${p.id}`));
+          if (freeInDay.length >= dur) return true;
+        }
+        return false;
+      });
+      if (!hasAnyFreeResourceSlot) {
+        addItem(
+          'ERROR',
+          'NO_FREE_RESOURCE_SLOT',
+          `${label} has compatible resources, but all are fully blocked by fixed/published timetables.`,
+          label,
+          'Free slots in an existing timetable or add another compatible room/lab.',
+          '/resources'
+        );
+      }
+    }
   }
 
   // 4. Faculty required hours vs maxHoursPerWeek, availability, leaves, and fixed occupancy
@@ -380,6 +431,68 @@ async function runPrecheck(academicContext) {
     }
   }
 
+  const periodIdxById = new Map(teachingPeriods.map((p, idx) => [p.id, idx]));
+  const computeFreeSlotsForFaculty = (fid) => {
+    const fac = facById.get(fid);
+    const av = availByFac.get(fid);
+    const facLeaves = leavesByFac.get(fid) || [];
+    const fullLeaveDays = new Set(
+      facLeaves.filter((l) => l.type === 'FULL_DAY').map((l) => getWeekdayFromDate(l.date))
+    );
+    const partialLeavesByDay = new Map();
+    for (const l of facLeaves.filter((lv) => lv.type !== 'FULL_DAY')) {
+      const wday = getWeekdayFromDate(l.date);
+      const sIdx = periodIdxById.get(l.fromPeriod) ?? 0;
+      const eIdx = periodIdxById.get(l.toPeriod) ?? teachingPeriods.length - 1;
+      if (!partialLeavesByDay.has(wday)) partialLeavesByDay.set(wday, []);
+      partialLeavesByDay.get(wday).push([Math.min(sIdx, eIdx), Math.max(sIdx, eIdx)]);
+    }
+    const mandatoryBreaks = new Set(fac?.mandatoryBreakPeriods || []);
+    const fixedOccupied = fixedFacSlots.get(fid) || new Set();
+
+    let freeAvailable = 0;
+    const sched = av?.schedule || [];
+    for (const [day, dayPeriods] of slotsByDay.entries()) {
+      if (fullLeaveDays.has(day)) continue;
+      const dayAvailObj = sched.find((s) => s.day === day);
+      if (sched.length > 0 && !dayAvailObj) continue;
+      const allowedPids = dayAvailObj
+        ? new Set(dayAvailObj.availablePeriods || [])
+        : new Set(dayPeriods.map((p) => p.id));
+      const pRanges = partialLeavesByDay.get(day) || [];
+
+      for (const p of dayPeriods) {
+        if (!allowedPids.has(p.id)) continue;
+        if (mandatoryBreaks.has(p.id)) continue;
+        if (fixedOccupied.has(`${day}-${p.id}`)) continue;
+        const pIdx = periodIdxById.get(p.id);
+        if (pIdx !== undefined && pRanges.some(([lo, hi]) => pIdx >= lo && pIdx <= hi)) continue;
+        freeAvailable += 1;
+      }
+    }
+    return { freeAvailable, facLeaves };
+  };
+
+  for (const sess of sessions) {
+    if (!sess.eligibleFacultyIds || sess.eligibleFacultyIds.length === 0) continue;
+    const dur = sess.durationPeriods || 1;
+    const maxFree = Math.max(
+      ...sess.eligibleFacultyIds.map((fid) => computeFreeSlotsForFaculty(String(fid)).freeAvailable)
+    );
+    if (maxFree < dur) {
+      const sub = subjectById.get(String(sess.subjectId));
+      const label = sub ? `${sub.name} (Session ${sess.sessionIndex})` : `Session ${sess.id || sess._id}`;
+      addItem(
+        'ERROR',
+        'NO_ELIGIBLE_FACULTY_AVAILABLE',
+        `None of the eligible faculty for ${label} have ${dur} free slot(s) after availability, leaves, and fixed/published timetables.`,
+        label,
+        'Expand faculty availability or assign additional eligible faculty.',
+        '/faculty/availability'
+      );
+    }
+  }
+
   const avgPeriodMins =
     teachingPeriods.length > 0
       ? teachingPeriods.reduce((s, p) => s + (p.durationMinutes || 60), 0) / teachingPeriods.length
@@ -389,23 +502,8 @@ async function runPrecheck(academicContext) {
     const fac = facById.get(fid);
     if (!fac) continue;
 
-    const av = availByFac.get(fid);
-    const facLeaves = leavesByFac.get(fid) || [];
-    const fullLeaveDays = new Set(
-      facLeaves.filter((l) => l.type === 'FULL_DAY').map((l) => getWeekdayFromDate(l.date))
-    );
-    const mandatoryBreaks = new Set(fac.mandatoryBreakPeriods || []);
-    const fixedOccupied = fixedFacSlots.get(fid) || new Set();
-
-    let freeAvailable = 0;
-    for (const dayObj of av?.schedule || []) {
-      if (fullLeaveDays.has(dayObj.day)) continue;
-      for (const pid of dayObj.availablePeriods || []) {
-        if (mandatoryBreaks.has(pid)) continue;
-        if (fixedOccupied.has(`${dayObj.day}-${pid}`)) continue;
-        freeAvailable += 1;
-      }
-    }
+    const { freeAvailable, facLeaves } = computeFreeSlotsForFaculty(fid);
+    const fixedPeriodCount = fixedFacSlots.get(fid)?.size || 0;
 
     if (freeAvailable < reqPeriods) {
       addItem(
@@ -418,11 +516,12 @@ async function runPrecheck(academicContext) {
       );
     }
 
-    if (fac.maxHoursPerWeek && (reqPeriods * avgPeriodMins) / 60 > fac.maxHoursPerWeek + 1e-6) {
+    const totalWeeklyHours = ((reqPeriods + fixedPeriodCount) * avgPeriodMins) / 60;
+    if (fac.maxHoursPerWeek && totalWeeklyHours > fac.maxHoursPerWeek + 1e-6) {
       addItem(
         'ERROR',
         'FACULTY_WEEKLY_HOURS_EXCEEDED',
-        `Faculty ${fac.name} requires ~${((reqPeriods * avgPeriodMins) / 60).toFixed(1)}h/week, exceeding maxHoursPerWeek (${fac.maxHoursPerWeek}h).`,
+        `Faculty ${fac.name} requires ~${totalWeeklyHours.toFixed(1)}h/week (including ${fixedPeriodCount} fixed period(s)), exceeding maxHoursPerWeek (${fac.maxHoursPerWeek}h).`,
         fac.name,
         `Increase maxHoursPerWeek for ${fac.name} or assign another eligible faculty.`,
         '/faculty'

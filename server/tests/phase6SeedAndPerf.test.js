@@ -74,7 +74,7 @@ describe('Phase 6: Data Model, Pagination, Package Hygiene & Demo Seed E2E Solve
       proc.on('close', () => {
         try {
           resolve(JSON.parse(out));
-        } catch (e) {
+        } catch {
           reject(new Error(`Solver output parse error: ${err || out}`));
         }
       });

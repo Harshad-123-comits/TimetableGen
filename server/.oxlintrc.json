@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["node"],
+  "env": {
+    "node": true
+  },
+  "rules": {
+    "no-unused-vars": "error",
+    "unicorn/no-useless-fallback-in-spread": "warn"
+  }
+}

@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
 const { spawn } = require('child_process');
 const path = require('path');
-const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, './.env') });
 
 const { Faculty } = require('./models/Faculty');
@@ -167,13 +166,13 @@ async function seedData(size, facultyCount, sessionCount, resourceCount) {
 
 async function runSchedulerBenchmark(size, context, timetableId) {
   console.log(`\n--- Running Scheduler for ${size} ---`);
-  return new Promise(async (resolve) => {
-    const startTime = Date.now();
-    try {
-      const { buildSchedulerInput } = require('./services/schedulerService');
-      const inputObject = await buildSchedulerInput(context, timetableId.toString(), process.env.MONGODB_URI);
-      const inputPayload = JSON.stringify(inputObject);
-      
+  const startTime = Date.now();
+  try {
+    const { buildSchedulerInput } = require('./services/schedulerService');
+    const inputObject = await buildSchedulerInput(context, timetableId.toString(), process.env.MONGODB_URI);
+    const inputPayload = JSON.stringify(inputObject);
+
+    return await new Promise((resolve) => {
       const venvPython = path.join(__dirname, '../scheduler/venv/Scripts/python.exe');
       const scriptPath = path.join(__dirname, '../scheduler/main.py');
       const child = spawn(venvPython, [scriptPath]);
@@ -184,10 +183,10 @@ async function runSchedulerBenchmark(size, context, timetableId) {
       let stdoutData = '';
       child.stdout.on('data', d => stdoutData += d.toString());
 
-      child.on('close', (code) => {
+      child.on('close', (_code) => {
         const runtimeMs = Date.now() - startTime;
         let parsed = null;
-        try { parsed = JSON.parse(stdoutData); } catch (e) {}
+        try { parsed = JSON.parse(stdoutData); } catch {}
         resolve({
           runtimeMs,
           status: parsed ? parsed.status : 'ERROR',
@@ -197,15 +196,15 @@ async function runSchedulerBenchmark(size, context, timetableId) {
           candidates: parsed ? parsed.statistics?.branches : null
         });
       });
-    } catch (err) {
-      const runtimeMs = Date.now() - startTime;
-      resolve({
-        runtimeMs,
-        status: 'ERROR',
-        diagnostics: [{ code: 'SCHEDULER_RUNTIME_ERROR', message: err.message }]
-      });
-    }
-  });
+    });
+  } catch (err) {
+    const runtimeMs = Date.now() - startTime;
+    return {
+      runtimeMs,
+      status: 'ERROR',
+      diagnostics: [{ code: 'SCHEDULER_RUNTIME_ERROR', message: err.message }]
+    };
+  }
 }
 
 async function runFailureInjection() {
@@ -230,7 +229,7 @@ async function runFailureInjection() {
     child.on('close', () => {
       const runtimeMs = Date.now() - startTime;
       let parsed = null;
-      try { parsed = JSON.parse(stdoutData); } catch (e) {}
+      try { parsed = JSON.parse(stdoutData); } catch {}
       resolve({
         runtimeMs,
         status: parsed ? parsed.status : 'ERROR',

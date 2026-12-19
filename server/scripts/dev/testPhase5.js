@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const CollegeConfig = require('../models/CollegeConfig');
-const { AcademicYear, Semester, Department, Division, Batch } = require('../models/AcademicHierarchy');
+const { Semester, Department, Division, Batch } = require('../models/AcademicHierarchy');
 const { Faculty } = require('../models/Faculty');
 const SessionGenerationService = require('../services/sessionService');
 

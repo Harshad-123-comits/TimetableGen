@@ -42,14 +42,14 @@ const testPhase4 = async () => {
     console.log(`Monday available periods: ${avail.schedule.find(s => s.day === 'Monday').availablePeriods.join(', ')}`);
 
     // 3. Create Leave
-    const fullDayLeave = await FacultyLeave.create({
+    await FacultyLeave.create({
       facultyId: profPatil._id,
       date: new Date('2026-08-18'),
       type: 'FULL_DAY',
       reason: 'Sick Leave'
     });
     
-    const partialLeave = await FacultyLeave.create({
+    await FacultyLeave.create({
       facultyId: profPatil._id,
       date: new Date('2026-08-19'),
       type: 'PARTIAL',
