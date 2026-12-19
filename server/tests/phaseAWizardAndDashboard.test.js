@@ -7,10 +7,9 @@ const Timetable = require('../models/Timetable');
 
 let mongoServer;
 let adminToken;
-let hodToken;
+let secondAdminToken;
 let facultyToken;
 let cseDept;
-let eceDept;
 let sem1;
 
 beforeAll(async () => {
@@ -32,7 +31,6 @@ beforeEach(async () => {
   const yr = await AcademicYear.create({ name: '2026-27' });
   sem1 = await Semester.create({ name: 'Sem 1', academicYearId: yr._id });
   cseDept = await Department.create({ name: 'Computer Science', code: 'CSE' });
-  eceDept = await Department.create({ name: 'Electronics', code: 'ECE' });
 
   const adminReg = await request(app).post('/api/auth/register').send({
     name: 'Admin',
@@ -41,17 +39,17 @@ beforeEach(async () => {
   });
   adminToken = adminReg.body.token;
 
-  const hodRes = await request(app)
+  const secondAdminRes = await request(app)
     .post('/api/auth/register')
     .set('Authorization', `Bearer ${adminToken}`)
     .send({
-      name: 'CSE HOD',
-      email: 'hod@test.edu',
+      name: 'Second Admin',
+      email: 'admin2@test.edu',
       password: 'Password123!',
-      role: 'HOD',
+      role: 'ADMIN',
       department: 'CSE',
     });
-  hodToken = hodRes.body.token;
+  secondAdminToken = secondAdminRes.body.token;
 
   const facRes = await request(app)
     .post('/api/auth/register')
@@ -97,7 +95,7 @@ describe('Phase A: WizardSession persistence, Division year, and Dashboard summa
     // Another user cannot read admin's WizardSession
     const otherRes = await request(app)
       .get(`/api/wizard-sessions/${saveRes.body._id}`)
-      .set('Authorization', `Bearer ${hodToken}`);
+      .set('Authorization', `Bearer ${secondAdminToken}`);
     expect(otherRes.statusCode).toBe(404);
 
     // FACULTY cannot access wizard sessions
@@ -135,18 +133,12 @@ describe('Phase A: WizardSession persistence, Division year, and Dashboard summa
     expect(divDoc.year).toBe('3rd Year');
   });
 
-  it('returns department-scoped pendingApprovals, myDrafts, and latestPublished in dashboard summary', async () => {
+  it('returns myDrafts, latestPublished, and activeWizardSessions in dashboard summary', async () => {
     await Timetable.create([
       {
-        status: 'APPROVAL_REQUESTED',
+        status: 'DRAFT',
         version: 1,
         academicContext: { departmentId: cseDept._id, semesterId: sem1._id, divisionIds: [] },
-        entries: [],
-      },
-      {
-        status: 'APPROVAL_REQUESTED',
-        version: 1,
-        academicContext: { departmentId: eceDept._id, semesterId: sem1._id, divisionIds: [] },
         entries: [],
       },
       {
@@ -157,18 +149,12 @@ describe('Phase A: WizardSession persistence, Division year, and Dashboard summa
       },
     ]);
 
-    const hodSummary = await request(app)
-      .get('/api/dashboard/summary')
-      .set('Authorization', `Bearer ${hodToken}`);
-    expect(hodSummary.statusCode).toBe(200);
-    expect(hodSummary.body.pendingApprovals).toHaveLength(1);
-    expect(hodSummary.body.pendingApprovals[0].academicContext.departmentId.code).toBe('CSE');
-    expect(hodSummary.body.latestPublished).toHaveLength(1);
-
     const adminSummary = await request(app)
       .get('/api/dashboard/summary')
       .set('Authorization', `Bearer ${adminToken}`);
     expect(adminSummary.statusCode).toBe(200);
-    expect(adminSummary.body.pendingApprovals).toHaveLength(2);
+    expect(adminSummary.body.myDrafts).toHaveLength(1);
+    expect(adminSummary.body.latestPublished).toHaveLength(1);
+    expect(adminSummary.body.pendingApprovals).toBeUndefined();
   });
 });

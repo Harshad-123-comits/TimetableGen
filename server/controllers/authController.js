@@ -67,7 +67,7 @@ exports.registerUser = async (req, res, next) => {
     // Never trust client-supplied role during bootstrap (always ADMIN) or non-admin calls
     const assignedRole = isBootstrap
       ? 'ADMIN'
-      : req.user?.role === 'ADMIN' && ['ADMIN', 'HOD', 'FACULTY'].includes(role)
+      : req.user?.role === 'ADMIN' && ['ADMIN', 'FACULTY'].includes(role)
         ? role
         : 'FACULTY';
 

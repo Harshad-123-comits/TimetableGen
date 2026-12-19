@@ -19,18 +19,13 @@ const TimetableAuditLog = require('../models/TimetableAuditLog');
 const Notification = require('../models/Notification');
 const WizardSession = require('../models/WizardSession');
 const ImpactReport = require('../models/ImpactReport');
-const ExamConfig = require('../models/ExamConfig');
-const ExamSession = require('../models/ExamSession');
-const ExamTimetable = require('../models/ExamTimetable');
 const SessionGenerationService = require('../services/sessionService');
 
 /**
  * Seeds a complete, ready-to-schedule demo college end-to-end.
  * Users:
- *   - ADMIN:       admin@timetablegen.local   / Admin@12345
- *   - CSE HOD:     hod@timetablegen.local     / Hod@12345
- *   - ECE HOD:     ecehod@timetablegen.local  / Hod@12345
- *   - FACULTY:     faculty@timetablegen.local / Faculty@12345
+ *   - ADMIN:   admin@timetablegen.local   / Admin@12345
+ *   - FACULTY: faculty@timetablegen.local / Faculty@12345
  */
 async function seedDemoData() {
   await Promise.all([
@@ -56,9 +51,6 @@ async function seedDemoData() {
     Notification.deleteMany({}),
     WizardSession.deleteMany({}),
     ImpactReport.deleteMany({}),
-    ExamConfig.deleteMany({}),
-    ExamSession.deleteMany({}),
-    ExamTimetable.deleteMany({}),
   ]);
 
   const workingDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
@@ -114,12 +106,12 @@ async function seedDemoData() {
   ]);
 
   const resources = await Resource.create([
-    { name: 'Room C-101', code: 'C101', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'Room C-102', code: 'C102', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'Room C-103', code: 'C103', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, examSeatingCapacity: 45, departmentId: dept._id, equipmentIds: [eqProj._id] },
-    { name: 'Room E-201', code: 'E201', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 70, examSeatingCapacity: 40, departmentId: eceDept._id, equipmentIds: [eqProj._id] },
-    { name: 'CS Lab 1', code: 'LAB1', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, examSeatingCapacity: 30, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
-    { name: 'CS Lab 2', code: 'LAB2', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, examSeatingCapacity: 30, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
+    { name: 'Room C-101', code: 'C101', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room C-102', code: 'C102', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room C-103', code: 'C103', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 75, departmentId: dept._id, equipmentIds: [eqProj._id] },
+    { name: 'Room E-201', code: 'E201', resourceTypeId: rtClass._id, resourceCategory: 'ROOM', capacity: 70, departmentId: eceDept._id, equipmentIds: [eqProj._id] },
+    { name: 'CS Lab 1', code: 'LAB1', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
+    { name: 'CS Lab 2', code: 'LAB2', resourceTypeId: rtLab._id, resourceCategory: 'LAB', capacity: 35, workstations: 30, maxSimultaneousBatches: 1, departmentId: dept._id, equipmentIds: [eqPc._id] },
   ]);
 
   const facultySpecs = [
@@ -156,20 +148,6 @@ async function seedDemoData() {
     email: process.env.SEED_ADMIN_EMAIL || 'admin@timetablegen.local',
     password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
     role: 'ADMIN',
-  });
-  const cseHodUser = await User.create({
-    name: 'CSE HOD',
-    email: 'hod@timetablegen.local',
-    password: 'Hod@12345',
-    role: 'HOD',
-    department: dept.code,
-  });
-  const eceHodUser = await User.create({
-    name: 'ECE HOD',
-    email: 'ecehod@timetablegen.local',
-    password: 'Hod@12345',
-    role: 'HOD',
-    department: eceDept.code,
   });
   const facultyUser = await User.create({
     name: faculty[0].name,
@@ -310,8 +288,6 @@ async function seedDemoData() {
     version: 1,
     publishedAt: new Date(),
     publishedBy: adminUser._id,
-    approvedAt: new Date(),
-    approvedBy: cseHodUser._id,
     academicContext: {
       academicYearId: year._id,
       semesterId: semester._id,
@@ -416,8 +392,6 @@ async function seedDemoData() {
     resources,
     faculty,
     adminUser,
-    cseHodUser,
-    eceHodUser,
     facultyUser,
     publishedTimetable,
     fixedTimetable,

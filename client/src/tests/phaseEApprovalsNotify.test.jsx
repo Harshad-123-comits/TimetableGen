@@ -6,78 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { AuthContext } from '../context/AuthContext';
-import Approvals from '../pages/Approvals';
 import NotificationBell from '../components/common/NotificationBell';
 import MyTimetable from '../pages/MyTimetable';
 
-describe('Phase E: Approvals Queue, NotificationBell & Faculty MyTimetable', () => {
+describe('Phase E: NotificationBell & Faculty MyTimetable', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('renders Approvals queue with side-by-side diff and mandatory rejection reason', async () => {
-    let rejectedBody = null;
-    server.use(
-      http.get('/api/scheduler/timetables', () =>
-        HttpResponse.json({
-          items: [
-            {
-              _id: 'tt-app-1',
-              status: 'APPROVAL_REQUESTED',
-              version: 2,
-              academicContext: {
-                departmentId: { _id: 'd1', name: 'CSE' },
-                semesterId: { _id: 's1', name: 'Sem 5' },
-                divisionIds: [{ _id: 'div1', name: 'Div A' }],
-              },
-              entries: [{ sessionId: 's1' }],
-            },
-          ],
-          total: 1,
-        })
-      ),
-      http.get('/api/scheduler/timetables/tt-app-1/review-diff', () =>
-        HttpResponse.json({
-          timetable: { _id: 'tt-app-1', version: 2 },
-          previousTimetable: { _id: 'tt-old', version: 1 },
-          diff: [
-            { sessionId: 's1', subjectName: 'OS (CS501)', before: 'Monday P1', after: 'Tuesday P1', changeType: 'MOVED' },
-          ],
-        })
-      ),
-      http.post('/api/scheduler/timetables/tt-app-1/reject', async ({ request }) => {
-        rejectedBody = await request.json();
-        return HttpResponse.json({ _id: 'tt-app-1', status: 'REJECTED' });
-      })
-    );
-
-    render(
-      <AuthContext.Provider value={{ role: 'HOD', user: { name: 'HOD' }, isAuthenticated: true }}>
-        <MemoryRouter>
-          <Approvals />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/CSE — Sem 5/i)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Compare & Review/i }));
-    await waitFor(() => {
-      expect(screen.getByText('OS (CS501)')).toBeInTheDocument();
-      expect(screen.getByText('MOVED')).toBeInTheDocument();
-    });
-
-    const rejectButtons = screen.getAllByRole('button', { name: /^Reject$/i });
-    fireEvent.click(rejectButtons[0]);
-
-    fireEvent.change(screen.getByLabelText(/Rejection reason/i), { target: { value: 'Avoid Tuesday clash' } });
-    fireEvent.click(screen.getByRole('button', { name: /Submit Rejection/i }));
-
-    await waitFor(() => {
-      expect(rejectedBody).toEqual({ reason: 'Avoid Tuesday clash', expectedVersion: 2 });
-    });
   });
 
   it('shows unread notifications in NotificationBell and marks read', async () => {

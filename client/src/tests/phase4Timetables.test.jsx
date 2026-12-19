@@ -14,7 +14,7 @@ describe('Phase 4: Timetables List, ExpectedVersion 409 Handling & Multi-View Sc
     vi.clearAllMocks();
   });
 
-  it('renders Timetables list, sends expectedVersion on approve, and shows 409 conflict reload banner', async () => {
+  it('renders Timetables list, sends expectedVersion on publish, and shows 409 conflict reload banner', async () => {
     let receivedVersion = null;
     server.use(
       http.get('/api/academic/departments', () => HttpResponse.json([{ _id: 'd1', name: 'CSE' }])),
@@ -24,7 +24,7 @@ describe('Phase 4: Timetables List, ExpectedVersion 409 Handling & Multi-View Sc
           items: [
             {
               _id: 'tt1',
-              status: 'APPROVAL_REQUESTED',
+              status: 'VALIDATED',
               version: 3,
               academicContext: {
                 departmentId: { _id: 'd1', name: 'CSE' },
@@ -40,7 +40,7 @@ describe('Phase 4: Timetables List, ExpectedVersion 409 Handling & Multi-View Sc
           totalPages: 1,
         })
       ),
-      http.post('/api/scheduler/timetables/tt1/approve', async ({ request }) => {
+      http.post('/api/scheduler/timetables/tt1/publish', async ({ request }) => {
         const body = await request.json();
         receivedVersion = body.expectedVersion;
         return HttpResponse.json({ message: 'TIMETABLE_CHANGED' }, { status: 409 });
@@ -59,7 +59,7 @@ describe('Phase 4: Timetables List, ExpectedVersion 409 Handling & Multi-View Sc
       expect(screen.getByText(/CSE — Sem 1/i)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Approve/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish/i }));
 
     await waitFor(() => {
       expect(receivedVersion).toBe(3);

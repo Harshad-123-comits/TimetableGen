@@ -2,7 +2,7 @@ const { Subject, TeachingSession } = require('../models/Subject');
 const CollegeConfig = require('../models/CollegeConfig');
 const Timetable = require('../models/Timetable');
 
-const LOCKED_TIMETABLE_STATUSES = ['PUBLISHED', 'APPROVED', 'APPROVAL_REQUESTED'];
+const LOCKED_TIMETABLE_STATUSES = ['PUBLISHED'];
 
 function buildSessionPayloadFromSubject(subject, sessionIndex) {
   return {

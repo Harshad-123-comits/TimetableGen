@@ -11,9 +11,8 @@ import {
   Clock,
   RefreshCw,
   Sparkles,
-  Send,
+  UploadCloud,
   Download,
-  AlertTriangle,
   Check,
   X,
 } from 'lucide-react';
@@ -30,8 +29,8 @@ const TimetableReviewEditor = ({
   timetableId,
   initialTimetable = null,
   onTimetableUpdated,
-  onApprovalRequested,
-  showApprovalAction = true,
+  onPublished,
+  showPublishAction = true,
   readOnly = false,
 }) => {
   const [timetable, setTimetable] = useState(initialTimetable);
@@ -293,17 +292,31 @@ const TimetableReviewEditor = ({
     }
   };
 
-  const handleRequestApproval = async () => {
+  const handleFinalValidateAndPublish = async () => {
     if (!ttId) return;
     setErrorBanner('');
     try {
-      const updated = await schedulerApi.requestApproval(ttId, timetable?.version);
-      setTimetable(updated);
-      onTimetableUpdated?.(updated);
-      onApprovalRequested?.(updated);
-      toast.success('Approval requested!');
+      const validation = await schedulerApi.validateTimetable(ttId, timetable?.version);
+      if (validation?.timetable) {
+        setTimetable(validation.timetable);
+        onTimetableUpdated?.(validation.timetable);
+      }
+      if (!validation?.isValid) {
+        const msg =
+          validation?.errors?.map((e) => e.message).join(' · ') ||
+          'Final validation failed. Resolve conflicts before publishing.';
+        setErrorBanner(msg);
+        toast.error('Final validation failed');
+        return;
+      }
+      const nextVer = validation?.timetable?.version ?? timetable?.version;
+      const published = await schedulerApi.publishTimetable(ttId, nextVer);
+      setTimetable(published);
+      onTimetableUpdated?.(published);
+      onPublished?.(published);
+      toast.success('Timetable validated & published!');
     } catch (err) {
-      handleApiError(err, 'Failed to request approval');
+      handleApiError(err, 'Failed to validate and publish timetable');
     }
   };
 
@@ -384,17 +397,6 @@ const TimetableReviewEditor = ({
 
   return (
     <div className="space-y-5">
-      {/* Rejection Banner */}
-      {timetable.status === 'REJECTED' && timetable.rejectionReason && (
-        <div role="alert" className="p-4 rounded-xl bg-red-950/60 border border-red-700/60 text-red-200 text-sm flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <div className="font-bold">Timetable Rejected by HOD</div>
-            <p className="mt-0.5">{timetable.rejectionReason}</p>
-          </div>
-        </div>
-      )}
-
       {/* 409 Conflict Banner */}
       {conflictStale && (
         <div role="alert" className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-sm flex items-center justify-between gap-4">
@@ -484,16 +486,16 @@ const TimetableReviewEditor = ({
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>PDF</span>
           </button>
-          {showApprovalAction &&
+          {showPublishAction &&
             canEditGrid &&
-            ['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED', 'REJECTED'].includes(timetable.status) && (
+            ['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(timetable.status) && (
               <button
                 type="button"
-                onClick={handleRequestApproval}
+                onClick={handleFinalValidateAndPublish}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
               >
-                <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Request Approval</span>
+                <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Final Validate &amp; Publish</span>
               </button>
             )}
         </div>

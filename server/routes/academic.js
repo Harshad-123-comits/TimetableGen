@@ -38,28 +38,28 @@ const {
 } = require('../utils/schemas');
 
 router.get('/years', protect, getAcademicYears);
-router.post('/years', protect, authorize('ADMIN', 'HOD'), validate(academicYearCreateSchema), createAcademicYear);
-router.put('/years/:id', protect, authorize('ADMIN', 'HOD'), validate(academicYearUpdateSchema), updateAcademicYear);
-router.delete('/years/:id', protect, authorize('ADMIN', 'HOD'), deleteAcademicYear);
+router.post('/years', protect, authorize('ADMIN'), validate(academicYearCreateSchema), createAcademicYear);
+router.put('/years/:id', protect, authorize('ADMIN'), validate(academicYearUpdateSchema), updateAcademicYear);
+router.delete('/years/:id', protect, authorize('ADMIN'), deleteAcademicYear);
 
 router.get('/semesters', protect, getSemesters);
-router.post('/semesters', protect, authorize('ADMIN', 'HOD'), validate(semesterCreateSchema), createSemester);
-router.put('/semesters/:id', protect, authorize('ADMIN', 'HOD'), validate(semesterUpdateSchema), updateSemester);
-router.delete('/semesters/:id', protect, authorize('ADMIN', 'HOD'), deleteSemester);
+router.post('/semesters', protect, authorize('ADMIN'), validate(semesterCreateSchema), createSemester);
+router.put('/semesters/:id', protect, authorize('ADMIN'), validate(semesterUpdateSchema), updateSemester);
+router.delete('/semesters/:id', protect, authorize('ADMIN'), deleteSemester);
 
 router.get('/departments', protect, getDepartments);
-router.post('/departments', protect, authorize('ADMIN', 'HOD'), validate(departmentCreateSchema), createDepartment);
-router.put('/departments/:id', protect, authorize('ADMIN', 'HOD'), validate(departmentUpdateSchema), updateDepartment);
-router.delete('/departments/:id', protect, authorize('ADMIN', 'HOD'), deleteDepartment);
+router.post('/departments', protect, authorize('ADMIN'), validate(departmentCreateSchema), createDepartment);
+router.put('/departments/:id', protect, authorize('ADMIN'), validate(departmentUpdateSchema), updateDepartment);
+router.delete('/departments/:id', protect, authorize('ADMIN'), deleteDepartment);
 
 router.get('/divisions', protect, getDivisions);
-router.post('/divisions', protect, authorize('ADMIN', 'HOD'), validate(divisionCreateSchema), createDivision);
-router.put('/divisions/:id', protect, authorize('ADMIN', 'HOD'), validate(divisionUpdateSchema), updateDivision);
-router.delete('/divisions/:id', protect, authorize('ADMIN', 'HOD'), deleteDivision);
+router.post('/divisions', protect, authorize('ADMIN'), validate(divisionCreateSchema), createDivision);
+router.put('/divisions/:id', protect, authorize('ADMIN'), validate(divisionUpdateSchema), updateDivision);
+router.delete('/divisions/:id', protect, authorize('ADMIN'), deleteDivision);
 
 router.get('/batches', protect, getBatches);
-router.post('/batches', protect, authorize('ADMIN', 'HOD'), validate(batchCreateSchema), createBatch);
-router.put('/batches/:id', protect, authorize('ADMIN', 'HOD'), validate(batchUpdateSchema), updateBatch);
-router.delete('/batches/:id', protect, authorize('ADMIN', 'HOD'), deleteBatch);
+router.post('/batches', protect, authorize('ADMIN'), validate(batchCreateSchema), createBatch);
+router.put('/batches/:id', protect, authorize('ADMIN'), validate(batchUpdateSchema), updateBatch);
+router.delete('/batches/:id', protect, authorize('ADMIN'), deleteBatch);
 
 module.exports = router;

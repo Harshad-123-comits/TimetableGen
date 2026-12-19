@@ -9,7 +9,7 @@ const Resource = require('../models/Resource');
 const { Subject, TeachingSession } = require('../models/Subject');
 const { Faculty, FacultyAvailability, FacultyLeave } = require('../models/Faculty');
 
-router.get('/status', protect, authorize('ADMIN', 'HOD'), async (_req, res, next) => {
+router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
   try {
     const [
       config,

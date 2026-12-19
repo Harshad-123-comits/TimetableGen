@@ -5,6 +5,6 @@ const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
 const { checkFeasibilitySchema } = require('../utils/schemas');
 
-router.post('/check-feasibility', protect, authorize('ADMIN', 'HOD'), validate(checkFeasibilitySchema), resourceValidationController.checkFeasibility);
+router.post('/check-feasibility', protect, authorize('ADMIN'), validate(checkFeasibilitySchema), resourceValidationController.checkFeasibility);
 
 module.exports = router;

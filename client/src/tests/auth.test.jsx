@@ -70,7 +70,7 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
     expect(localStorage.getItem('token')).toBeNull();
   });
 
-  it('hides admin/HOD routes from FACULTY role in sidebar', async () => {
+  it('hides admin routes from FACULTY role in sidebar', async () => {
     localStorage.setItem('token', 'faculty-token');
     server.use(
       http.get('/api/auth/me', () =>

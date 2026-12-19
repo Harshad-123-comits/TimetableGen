@@ -42,21 +42,19 @@ const waitForJob = async (jobId, auth, timeoutMs = 40000) => {
 };
 
 describe('Phase I End-to-End Acceptance Journeys', () => {
-  it('Journey A & D: Weekly flow (setup status, precheck block/fix, generate, lock, resolve-unlocked, HOD reject->edit->approve->publish, notify, exports, role checks)', async () => {
+  it('Journey A & D: Weekly flow (setup status, precheck block/fix, generate, lock, resolve-unlocked, edit, final validate, publish, notify, exports, role checks)', async () => {
     const healthRes = await request(app).get('/api/health');
     expect(healthRes.statusCode).toBe(200);
 
     const seeded = await seedDemoData();
     const adminAuth = await loginAs(seeded.adminUser.email, process.env.SEED_ADMIN_PASSWORD || 'Admin@12345');
-    const cseHodAuth = await loginAs(seeded.cseHodUser.email, 'Hod@12345');
-    const eceHodAuth = await loginAs(seeded.eceHodUser.email, 'Hod@12345');
     const facultyAuth = await loginAs(seeded.facultyUser.email, 'Faculty@12345');
 
     // Role checks (Journey D)
     const facWriteBlock = await request(app).post('/api/scheduler/jobs').set(facultyAuth).send({ semesterId: seeded.semester._id });
     expect(facWriteBlock.statusCode).toBe(403);
-    const facExamBlock = await request(app).post('/api/exam/configs').set(facultyAuth).send({});
-    expect(facExamBlock.statusCode).toBe(403);
+    const facSetupBlock = await request(app).get('/api/setup/status').set(facultyAuth);
+    expect(facSetupBlock.statusCode).toBe(403);
 
     // Master Data setup status complete
     const setupRes = await request(app).get('/api/setup/status').set(adminAuth);
@@ -147,28 +145,7 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
     expect(lockedStillSame.day).toBe(firstEntry.day);
     expect(lockedStillSame.startPeriodId).toBe(firstEntry.startPeriodId);
 
-    // Request Approval -> Wrong HOD rejected 403 -> Right HOD rejects w/ reason
-    const reqApp1 = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/request-approval`)
-      .set(adminAuth)
-      .send({ expectedVersion: currentTt.version });
-    expect(reqApp1.statusCode).toBe(200);
-
-    const wrongHodApprove = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/approve`)
-      .set(eceHodAuth)
-      .send({ expectedVersion: reqApp1.body.version });
-    expect(wrongHodApprove.statusCode).toBe(403);
-
-    const hodReject = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/reject`)
-      .set(cseHodAuth)
-      .send({ reason: 'Please shift morning lecture', expectedVersion: reqApp1.body.version });
-    expect(hodReject.statusCode).toBe(200);
-    expect(hodReject.body.status).toBe('REJECTED');
-    currentTt = hodReject.body;
-
-    // Admin finds valid move & applies, then re-requests -> CSE HOD approves -> Admin publishes
+    // Admin finds valid move & applies, then Final Validate -> Publish
     const teachingPeriods = (currentTt.configurationSnapshot?.periods || [])
       .filter((p) => !p.type || p.type === 'TEACHING')
       .map((p) => String(p.id || p._id));
@@ -197,22 +174,17 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
       if (moved) break;
     }
 
-    const reqApp2 = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/request-approval`)
+    const finalVal = await request(app)
+      .post(`/api/scheduler/timetables/${ttId}/validate`)
       .set(adminAuth)
       .send({ expectedVersion: currentTt.version });
-    expect(reqApp2.statusCode).toBe(200);
-
-    const cseHodApprove = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/approve`)
-      .set(cseHodAuth)
-      .send({ expectedVersion: reqApp2.body.version });
-    expect(cseHodApprove.statusCode).toBe(200);
+    expect(finalVal.statusCode).toBe(200);
+    expect(finalVal.body.isValid).toBe(true);
 
     const publishRes = await request(app)
       .post(`/api/scheduler/timetables/${ttId}/publish`)
       .set(adminAuth)
-      .send({ expectedVersion: cseHodApprove.body.version });
+      .send({ expectedVersion: finalVal.body.timetable.version });
     expect(publishRes.statusCode).toBe(200);
     expect(publishRes.body.status).toBe('PUBLISHED');
 
@@ -237,11 +209,9 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
     expect(pdfRes.body.slice(0, 5).toString('utf8')).toBe('%PDF-');
   }, 60000);
 
-  it('Journey B: Update existing (draft v+1 -> edit -> validate -> impact report -> affected HOD approval -> new version -> rollback)', async () => {
+  it('Journey B: Update existing (draft v+1 -> edit -> validate -> publish -> rollback -> impact report -> admin apply -> new version)', async () => {
     const seeded = await seedDemoData();
     const adminAuth = await loginAs(seeded.adminUser.email, process.env.SEED_ADMIN_PASSWORD || 'Admin@12345');
-    const cseHodAuth = await loginAs(seeded.cseHodUser.email, 'Hod@12345');
-    const eceHodAuth = await loginAs(seeded.eceHodUser.email, 'Hod@12345');
     const SessionGenerationService = require('../services/sessionService');
     const { Division } = require('../models/AcademicHierarchy');
 
@@ -273,19 +243,11 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
     expect(val.statusCode).toBe(200);
     expect(val.body.isValid).toBe(true);
 
-    // Approve & Publish v2, then Rollback to v1 -> creates v3 from archived v1
-    const rApp = await request(app)
-      .post(`/api/scheduler/timetables/${draftV2._id}/request-approval`)
-      .set(adminAuth)
-      .send({ expectedVersion: val.body.timetable.version });
-    const appRes = await request(app)
-      .post(`/api/scheduler/timetables/${draftV2._id}/approve`)
-      .set(cseHodAuth)
-      .send({ expectedVersion: rApp.body.version });
+    // Publish v2 directly, then Rollback to v1 -> creates v3 from archived v1
     const pubV2 = await request(app)
       .post(`/api/scheduler/timetables/${draftV2._id}/publish`)
       .set(adminAuth)
-      .send({ expectedVersion: appRes.body.version });
+      .send({ expectedVersion: val.body.timetable.version });
     expect(pubV2.statusCode).toBe(200);
 
     const rbRes = await request(app)
@@ -369,14 +331,8 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
       .send({ timetableId: cseDraftConflict._id });
     expect(impRes.statusCode).toBe(200);
     expect(impRes.body.hasImpact).toBe(true);
+    expect(impRes.body.status).toBe('READY_TO_APPLY');
     expect(impRes.body.affectedTimetables[0].timetableId.toString()).toBe(ecePub._id.toString());
-
-    const hodImpApp = await request(app)
-      .post(`/api/scheduler/impact/${impRes.body._id}/approve`)
-      .set(eceHodAuth)
-      .send({});
-    expect(hodImpApp.statusCode).toBe(200);
-    expect(hodImpApp.body.status).toBe('READY_TO_APPLY');
 
     const applyImp = await request(app)
       .post(`/api/scheduler/impact/${impRes.body._id}/apply`)
@@ -385,72 +341,5 @@ describe('Phase I End-to-End Acceptance Journeys', () => {
     expect(applyImp.statusCode).toBe(200);
     expect(applyImp.body.createdDrafts).toHaveLength(1);
     expect(applyImp.body.createdDrafts[0].version).toBe(2);
-  }, 60000);
-
-  it('Journey C: Exam workflow (setup -> precheck -> generate -> approve -> publish -> exports)', async () => {
-    const seeded = await seedDemoData();
-    const adminAuth = await loginAs(seeded.adminUser.email, process.env.SEED_ADMIN_PASSWORD || 'Admin@12345');
-    const cseHodAuth = await loginAs(seeded.cseHodUser.email, 'Hod@12345');
-
-    const sumRes = await request(app)
-      .get(`/api/exam/setup-summary?academicYearId=${seeded.year._id}&semesterId=${seeded.semester._id}&departmentId=${seeded.department._id}&years=3rd%20Year`)
-      .set(adminAuth);
-    expect(sumRes.statusCode).toBe(200);
-    const examSubjects = sumRes.body.subjects.slice(0, 2);
-
-    const cfgRes = await request(app)
-      .post('/api/exam/configs')
-      .set(adminAuth)
-      .send({
-        academicYearId: seeded.year._id,
-        semesterId: seeded.semester._id,
-        departmentId: seeded.department._id,
-        years: ['3rd Year'],
-        startDate: '2026-05-01',
-        endDate: '2026-05-10',
-        slots: [{ id: 'MORN', name: 'Morning', startTime: '09:30', endTime: '12:30' }],
-        roomIds: [seeded.resources[0]._id, seeded.resources[1]._id],
-        invigilatorPoolIds: [seeded.faculty[0]._id, seeded.faculty[1]._id, seeded.faculty[2]._id],
-        minGapDaysBetweenExams: 1,
-        exams: examSubjects.map((s) => ({ subjectId: s._id, year: '3rd Year', studentCount: 60 })),
-      });
-    expect(cfgRes.statusCode).toBe(201);
-
-    const preRes = await request(app)
-      .post('/api/exam/precheck')
-      .set(adminAuth)
-      .send({ configId: cfgRes.body.config._id });
-    expect(preRes.body.canGenerate).toBe(true);
-
-    const jobStart = await request(app)
-      .post('/api/exam/jobs')
-      .set(adminAuth)
-      .send({ configId: cfgRes.body.config._id });
-    expect(jobStart.statusCode).toBe(202);
-    const done = await waitForJob(jobStart.body.jobId, adminAuth);
-    expect(done.status).toBe('COMPLETED');
-    const examTtId = done.result.timetableId;
-
-    const loaded = (await request(app).get(`/api/exam/timetables/${examTtId}`).set(adminAuth)).body;
-    const reqApp = await request(app)
-      .post(`/api/exam/timetables/${examTtId}/request-approval`)
-      .set(adminAuth)
-      .send({ expectedVersion: loaded.version });
-    const appRes = await request(app)
-      .post(`/api/exam/timetables/${examTtId}/approve`)
-      .set(cseHodAuth)
-      .send({ expectedVersion: reqApp.body.version });
-    const pubRes = await request(app)
-      .post(`/api/exam/timetables/${examTtId}/publish`)
-      .set(adminAuth)
-      .send({ expectedVersion: appRes.body.version });
-    expect(pubRes.statusCode).toBe(200);
-    expect(pubRes.body.status).toBe('PUBLISHED');
-
-    const csvRes = await request(app).get(`/api/exam/timetables/${examTtId}/export/csv?view=invigilator`).set(adminAuth);
-    expect(csvRes.statusCode).toBe(200);
-    const pdfRes = await request(app).get(`/api/exam/timetables/${examTtId}/export/pdf?view=date`).set(adminAuth);
-    expect(pdfRes.statusCode).toBe(200);
-    expect(pdfRes.headers['content-type']).toContain('application/pdf');
   }, 60000);
 });

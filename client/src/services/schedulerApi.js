@@ -123,28 +123,16 @@ export const schedulerApi = {
 
   createDraft: (id) => api.post(`/scheduler/timetables/${id}/create-draft`, {}),
 
-  requestApproval: (id, expectedVersion) =>
-    api.post(`/scheduler/timetables/${id}/request-approval`, { expectedVersion }),
-
-  approveTimetable: (id, expectedVersion) =>
-    api.post(`/scheduler/timetables/${id}/approve`, { expectedVersion }),
-
-  rejectTimetable: (id, reason, expectedVersion) =>
-    api.post(`/scheduler/timetables/${id}/reject`, { reason, expectedVersion }),
-
   publishTimetable: (id, expectedVersion) =>
     api.post(`/scheduler/timetables/${id}/publish`, { expectedVersion }),
 
   getAuditLogs: (id) => api.get(`/scheduler/timetables/${id}/audit`),
-
-  getReviewDiff: (id) => api.get(`/scheduler/timetables/${id}/review-diff`),
 
   getMyTimetable: () => api.get('/scheduler/my-timetable'),
 
   computeImpact: (payload) => api.post('/scheduler/impact', payload),
   listImpactReports: () => api.get('/scheduler/impact'),
   getImpactReport: (id) => api.get(`/scheduler/impact/${id}`),
-  approveImpact: (id, departmentId) => api.post(`/scheduler/impact/${id}/approve`, { departmentId }),
   rejectImpact: (id, reason) => api.post(`/scheduler/impact/${id}/reject`, { reason }),
   applyImpact: (id) => api.post(`/scheduler/impact/${id}/apply`, {}),
   rollbackTimetable: (id, targetTimetableId) =>

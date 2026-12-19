@@ -47,7 +47,7 @@ const matchingFacultyIds = (constraint, facultyList) => {
 
 /**
  * Full independent Node-side mirror of Python CP-SAT rules.
- * Gates generation persistence, manual drag/drop moves, approval requests, approvals, and publish.
+ * Gates generation persistence, manual drag/drop moves, final validation, and publish.
  */
 function validateTimetableHardened(timetableJson, schedulerInput, options = {}) {
   const { allowPartialSessions = false } = options;

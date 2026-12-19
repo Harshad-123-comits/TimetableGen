@@ -20,14 +20,14 @@ const {
 } = require('../utils/schemas');
 
 router.get('/', protect, getFaculties);
-router.post('/', protect, authorize('ADMIN', 'HOD'), validate(facultyCreateSchema), createFaculty);
-router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(facultyUpdateSchema), updateFaculty);
-router.delete('/:id', protect, authorize('ADMIN', 'HOD'), deleteFaculty);
+router.post('/', protect, authorize('ADMIN'), validate(facultyCreateSchema), createFaculty);
+router.put('/:id', protect, authorize('ADMIN'), validate(facultyUpdateSchema), updateFaculty);
+router.delete('/:id', protect, authorize('ADMIN'), deleteFaculty);
 
 router.get('/:id/availability', protect, getAvailability);
-router.put('/:id/availability', protect, authorize('ADMIN', 'HOD'), validate(facultyAvailabilitySchema), updateAvailability);
+router.put('/:id/availability', protect, authorize('ADMIN'), validate(facultyAvailabilitySchema), updateAvailability);
 
 router.get('/:id/leave', protect, getLeaves);
-router.post('/:id/leave', protect, authorize('ADMIN', 'HOD'), validate(facultyLeaveSchema), createLeave);
+router.post('/:id/leave', protect, authorize('ADMIN'), validate(facultyLeaveSchema), createLeave);
 
 module.exports = router;

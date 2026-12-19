@@ -1,28 +1,9 @@
 const Notification = require('../models/Notification');
 const User = require('../models/User');
-const { Department } = require('../models/AcademicHierarchy');
-const { resolveUserDepartmentIds } = require('../utils/departmentScope');
 const logger = require('../utils/logger');
-
-async function findHodsForDepartmentIds(departmentIds = []) {
-  const targetSet = new Set(departmentIds.filter(Boolean).map(String));
-  const hods = await User.find({ role: 'HOD', isActive: true }).select('_id email department').lean();
-  if (targetSet.size === 0) return hods;
-
-  const matched = [];
-  for (const h of hods) {
-    if (!h.department) continue;
-    const resolved = await resolveUserDepartmentIds(h.department);
-    if (resolved.some((id) => targetSet.has(String(id)))) {
-      matched.push(h);
-    }
-  }
-  return matched;
-}
 
 async function maybeSendEmailStub(users, payload) {
   if (process.env.ENABLE_EMAIL_NOTIFICATIONS !== 'true') return;
-  // Non-blocking optional email log hook (no external SMTP dependency required)
   logger.info(
     { recipients: users.map((u) => u.email).filter(Boolean), title: payload.title },
     'Optional email notification dispatched'
@@ -50,57 +31,19 @@ async function notifyUsers(userIds, payload) {
   return created;
 }
 
-async function notifyApprovalRequested(timetable) {
-  const deptId = timetable?.academicContext?.departmentId;
-  const dept = deptId ? await Department.findById(deptId).select('name code').lean() : null;
-  const hods = await findHodsForDepartmentIds(deptId ? [deptId] : []);
-  const admins = await User.find({ role: 'ADMIN', isActive: true }).select('_id').lean();
-  const recipientIds = [...hods.map((h) => h._id), ...admins.map((a) => a._id)];
-
-  return notifyUsers(recipientIds, {
-    type: 'APPROVAL_REQUESTED',
-    title: 'Timetable Approval Requested',
-    message: `${dept?.name || 'Department'} timetable v${timetable.version ?? 1} is awaiting your approval.`,
-    link: '/approvals',
-    metadata: { timetableId: timetable._id, version: timetable.version },
-  });
-}
-
-async function notifyApprovalDecision(timetable, decision, reason = '') {
-  const admins = await User.find({ role: 'ADMIN', isActive: true }).select('_id').lean();
-  const recipients = [
-    timetable.createdBy,
-    timetable.approvalRequestedBy,
-    ...admins.map((a) => a._id),
-  ];
-
-  const isApproved = decision === 'APPROVED';
-  return notifyUsers(recipients, {
-    type: isApproved ? 'TIMETABLE_APPROVED' : 'TIMETABLE_REJECTED',
-    title: isApproved ? 'Timetable Approved' : 'Timetable Rejected',
-    message: isApproved
-      ? `Timetable v${timetable.version ?? 1} was approved and is ready to publish.`
-      : `Timetable v${timetable.version ?? 1} was rejected: ${reason || 'No reason provided'}`,
-    link: isApproved ? `/timetables?status=APPROVED` : `/timetables/weekly/new?step=6&timetableId=${timetable._id}`,
-    metadata: { timetableId: timetable._id, version: timetable.version, reason },
-  });
-}
-
 async function notifyPublished(timetable) {
   const facIds = Array.from(
     new Set((timetable.entries || []).map((e) => e.facultyId).filter(Boolean).map(String))
   );
-  const deptId = timetable?.academicContext?.departmentId;
 
-  const [facultyUsers, admins, hods] = await Promise.all([
+  const [facultyUsers, admins] = await Promise.all([
     facIds.length > 0
       ? User.find({ facultyId: { $in: facIds }, isActive: true }).select('_id').lean()
       : Promise.resolve([]),
     User.find({ role: 'ADMIN', isActive: true }).select('_id').lean(),
-    findHodsForDepartmentIds(deptId ? [deptId] : []),
   ]);
 
-  const adminAndHodIds = [...admins.map((a) => a._id), ...hods.map((h) => h._id)];
+  const adminIds = admins.map((a) => a._id);
   const facUserIds = facultyUsers.map((u) => u._id);
 
   await Promise.all([
@@ -111,7 +54,7 @@ async function notifyPublished(timetable) {
       link: '/my-timetable',
       metadata: { timetableId: timetable._id, version: timetable.version },
     }),
-    notifyUsers(adminAndHodIds, {
+    notifyUsers(adminIds, {
       type: 'TIMETABLE_PUBLISHED',
       title: 'Timetable Published',
       message: `Timetable v${timetable.version ?? 1} has been published.`,
@@ -121,10 +64,9 @@ async function notifyPublished(timetable) {
   ]);
 }
 
-async function notifyImpactRequested(affectedDepartmentIds, summaryMessage, metadata = {}) {
-  const hods = await findHodsForDepartmentIds(affectedDepartmentIds);
+async function notifyImpactRequested(_affectedDepartmentIds, summaryMessage, metadata = {}) {
   const admins = await User.find({ role: 'ADMIN', isActive: true }).select('_id').lean();
-  const recipientIds = [...hods.map((h) => h._id), ...admins.map((a) => a._id)];
+  const recipientIds = admins.map((a) => a._id);
 
   return notifyUsers(recipientIds, {
     type: 'IMPACT_CHANGE_REQUESTED',
@@ -137,8 +79,6 @@ async function notifyImpactRequested(affectedDepartmentIds, summaryMessage, meta
 
 module.exports = {
   notifyUsers,
-  notifyApprovalRequested,
-  notifyApprovalDecision,
   notifyPublished,
   notifyImpactRequested,
 };

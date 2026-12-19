@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Eye, GitCompare, History, Check, X, Send, UploadCloud, Copy, RotateCcw } from 'lucide-react';
+import { Calendar, Eye, GitCompare, History, CheckCircle2, UploadCloud, Copy, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { schedulerApi } from '../services/schedulerApi';
@@ -9,9 +9,7 @@ import { useAuth } from '../context/useAuth';
 
 const STATUS_BADGE = {
   PUBLISHED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  APPROVED: 'bg-green-500/15 text-green-300 border-green-500/30',
-  APPROVAL_REQUESTED: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  REJECTED: 'bg-red-500/15 text-red-300 border-red-500/30',
+  VALIDATED: 'bg-green-500/15 text-green-300 border-green-500/30',
   DRAFT: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
   OPTIMAL: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   FEASIBLE: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
@@ -23,7 +21,6 @@ const Timetables = () => {
   const { role } = useAuth();
   const navigate = useNavigate();
   const isAdmin = role === 'ADMIN';
-  const isAdminOrHod = role === 'ADMIN' || role === 'HOD';
 
   const [items, setItems] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -40,8 +37,6 @@ const Timetables = () => {
 
   // Modals
   const [auditLogs, setAuditLogs] = useState(null);
-  const [rejectTarget, setRejectTarget] = useState(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [compareIds, setCompareIds] = useState([]);
   const [compareDiff, setCompareDiff] = useState(null);
   const [conflictBanner, setConflictBanner] = useState(false);
@@ -148,7 +143,7 @@ const Timetables = () => {
             <Calendar className="mr-3 text-indigo-400" /> Timetables
           </h2>
           <p className="text-slate-400 text-sm mt-1">
-            Browse, compare versions, review audit trails, and manage approval workflows.
+            Browse, compare versions, review audit trails, validate, and publish timetables.
           </p>
         </div>
 
@@ -162,9 +157,9 @@ const Timetables = () => {
               <span>Compare Selected (2)</span>
             </button>
           )}
-          {isAdminOrHod && (
+          {isAdmin && (
             <button
-              onClick={() => navigate('/scheduler')}
+              onClick={() => navigate('/timetables/weekly/new')}
               className="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-2 rounded-xl"
             >
               + Generate New
@@ -196,7 +191,7 @@ const Timetables = () => {
             className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
           >
             <option value="">All Statuses</option>
-            {['OPTIMAL', 'FEASIBLE', 'DRAFT', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'EXTERNAL_FIXED', 'ARCHIVED'].map((s) => (
+            {['OPTIMAL', 'FEASIBLE', 'DRAFT', 'VALIDATED', 'PUBLISHED', 'EXTERNAL_FIXED', 'ARCHIVED'].map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
@@ -268,11 +263,6 @@ const Timetables = () => {
                       <div className="text-xs text-slate-400">
                         Divisions: {tt.academicContext?.divisionIds?.map((d) => d.name || d).join(', ') || '-'}
                       </div>
-                      {tt.status === 'REJECTED' && tt.rejectionReason && (
-                        <div className="text-xs text-red-300 mt-0.5">
-                          Rejected: {tt.rejectionReason}
-                        </div>
-                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[tt.status] || 'bg-slate-800 text-slate-300 border-slate-700'}`}>
@@ -290,7 +280,7 @@ const Timetables = () => {
                           <Eye className="w-3.5 h-3.5" />
                           <span>Open</span>
                         </button>
-                        {isAdminOrHod && (
+                        {isAdmin && (
                           <button
                             onClick={async () => {
                               try {
@@ -306,44 +296,27 @@ const Timetables = () => {
                             <span>Audit</span>
                           </button>
                         )}
-                        {isAdminOrHod && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['DRAFT', 'VALIDATED'].includes(tt.status) && (
+                        {isAdmin && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['DRAFT', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(tt.status) && (
                           <button
                             onClick={() =>
                               handleLifecycleAction(
-                                () => schedulerApi.requestApproval(tt._id, tt.version),
-                                'Approval requested'
+                                async () => {
+                                  const val = await schedulerApi.validateTimetable(tt._id, tt.version);
+                                  if (!val.isValid) {
+                                    throw new Error(val.errors?.[0]?.message || 'Validation failed');
+                                  }
+                                  return val;
+                                },
+                                'Final validation passed'
                               )
                             }
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-amber-600/20 text-amber-300 hover:bg-amber-600/30 text-xs font-semibold"
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-blue-600/20 text-blue-300 hover:bg-blue-600/30 text-xs font-semibold"
                           >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>Request Approval</span>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Validate</span>
                           </button>
                         )}
-                        {isAdminOrHod && tt.status === 'APPROVAL_REQUESTED' && (
-                          <>
-                            <button
-                              onClick={() =>
-                                handleLifecycleAction(
-                                  () => schedulerApi.approveTimetable(tt._id, tt.version),
-                                  'Timetable approved'
-                                )
-                              }
-                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-green-600/20 text-green-300 hover:bg-green-600/30 text-xs font-semibold"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Approve</span>
-                            </button>
-                            <button
-                              onClick={() => { setRejectTarget(tt); setRejectReason(''); }}
-                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-red-600/20 text-red-300 hover:bg-red-600/30 text-xs font-semibold"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              <span>Reject</span>
-                            </button>
-                          </>
-                        )}
-                        {isAdmin && tt.status === 'APPROVED' && (
+                        {isAdmin && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(tt.status) && (
                           <button
                             onClick={() =>
                               handleLifecycleAction(
@@ -358,15 +331,7 @@ const Timetables = () => {
                             <span>Publish</span>
                           </button>
                         )}
-                        {isAdminOrHod && tt.status === 'REJECTED' && (
-                          <button
-                            onClick={() => navigate(`/timetables/weekly/new?step=6&timetableId=${tt._id}`)}
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-xs font-semibold"
-                          >
-                            <span>Edit & Resubmit</span>
-                          </button>
-                        )}
-                        {isAdminOrHod && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && ['PUBLISHED', 'APPROVED'].includes(tt.status) && (
+                        {isAdmin && !(tt.isFixed || tt.status === 'EXTERNAL_FIXED') && tt.status === 'PUBLISHED' && (
                           <button
                             onClick={() =>
                               handleLifecycleAction(
@@ -490,46 +455,13 @@ const Timetables = () => {
         </div>
       )}
 
-      {/* Reject Modal */}
-      {rejectTarget && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6">
-            <h3 className="text-xl font-bold text-white mb-2">Reject Timetable</h3>
-            <p className="text-slate-400 text-sm mb-4">Provide a rejection reason for v{rejectTarget.version}.</p>
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              rows={3}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-white text-sm mb-4"
-              placeholder="Reason for rejection..."
-            />
-            <div className="flex justify-end space-x-3">
-              <button onClick={() => setRejectTarget(null)} className="px-4 py-2 text-slate-400 hover:text-white text-sm">Cancel</button>
-              <button
-                onClick={async () => {
-                  if (!rejectReason.trim()) return toast.error('Rejection reason is required');
-                  await handleLifecycleAction(
-                    () => schedulerApi.rejectTimetable(rejectTarget._id, rejectReason, rejectTarget.version),
-                    'Timetable rejected'
-                  );
-                  setRejectTarget(null);
-                }}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-sm font-semibold"
-              >
-                Submit Rejection
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Publish Success Modal */}
       {publishedSuccess && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl max-w-lg w-full p-6 space-y-4">
             <h3 className="text-xl font-bold text-emerald-300">Timetable Published!</h3>
             <p className="text-sm text-slate-300">
-              Version v{publishedSuccess.version ?? 1} is now published. Notifications have been sent to affected faculty and HODs.
+              Version v{publishedSuccess.version ?? 1} is now published. Notifications have been sent to affected faculty.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button

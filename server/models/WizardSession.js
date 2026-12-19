@@ -9,7 +9,7 @@ const WizardSessionSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['WEEKLY', 'UPDATE', 'EXAM'],
+      enum: ['WEEKLY', 'UPDATE'],
       required: true,
     },
     currentStep: {

@@ -94,7 +94,7 @@ router.post(
   '/timetable',
   protect,
   expensiveLimiter,
-  authorize('ADMIN', 'HOD'),
+  authorize('ADMIN'),
   upload.single('file'),
   async (req, res) => {
     try {
@@ -155,7 +155,7 @@ router.post(
   }
 );
 
-router.get('/csv-template', protect, authorize('ADMIN', 'HOD'), (_req, res) => {
+router.get('/csv-template', protect, authorize('ADMIN'), (_req, res) => {
   const template = [
     'day,startPeriod,subjectCode,facultyEmployeeId,roomCode,divisionName,batchName',
     '# Example: Monday,P1,CS501,CSE01,C101,Division A,',
@@ -168,7 +168,7 @@ router.get('/csv-template', protect, authorize('ADMIN', 'HOD'), (_req, res) => {
 router.post(
   '/csv',
   protect,
-  authorize('ADMIN', 'HOD'),
+  authorize('ADMIN'),
   csvUpload.single('file'),
   async (req, res) => {
     try {
@@ -415,7 +415,7 @@ router.post(
   }
 );
 
-router.get('/timetable/:id', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.get('/timetable/:id', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const session = await ImportSession.findById(req.params.id);
     if (!session) return sendError(res, 404, 'NOT_FOUND', 'Session not found');
@@ -425,7 +425,7 @@ router.get('/timetable/:id', protect, authorize('ADMIN', 'HOD'), async (req, res
   }
 });
 
-router.post('/timetable/:id/resolve', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetable/:id/resolve', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { rawText, resolvedId, resolvedValue, type } = req.body;
     const session = await ImportSession.findById(req.params.id);
@@ -446,7 +446,7 @@ router.post('/timetable/:id/resolve', protect, authorize('ADMIN', 'HOD'), async 
   }
 });
 
-router.post('/timetable/:id/create-draft', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetable/:id/create-draft', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { asFixed = false, sourceLabel } = req.body || {};
     const session = await ImportSession.findById(req.params.id);

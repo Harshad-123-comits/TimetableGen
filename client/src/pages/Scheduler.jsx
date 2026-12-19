@@ -13,7 +13,6 @@ const Scheduler = () => {
   const auth = useContext(AuthContext);
   const role = auth?.role || 'ADMIN';
   const isAdmin = role === 'ADMIN';
-  const isAdminOrHod = role === 'ADMIN' || role === 'HOD';
 
   const [searchParams] = useSearchParams();
   const initialTimetableId = searchParams.get('id');
@@ -37,8 +36,6 @@ const Scheduler = () => {
   const generateAbortRef = React.useRef(null);
   const [result, setResult] = useState(null);
   const [showAnalytics, setShowAnalytics] = useState(false);
-  const [rejectModalOpen, setRejectModalOpen] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
   const [auditLogs, setAuditLogs] = useState(null);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [error, setError] = useState(null);
@@ -321,7 +318,7 @@ const Scheduler = () => {
     return entries;
   }, [result, viewMode, viewEntityId]);
 
-  const canEditGrid = isAdminOrHod && result?.status !== 'PUBLISHED';
+  const canEditGrid = isAdmin && result?.status !== 'PUBLISHED';
 
   const viewEntities = useMemo(() => {
     const entries = result?.timetable || [];
@@ -451,7 +448,7 @@ const Scheduler = () => {
         <p className="text-gray-400 mt-2">Generate, inspect, drag-and-drop edit, and export college timetables.</p>
       </div>
 
-      {isAdminOrHod && (
+      {isAdmin && (
         <div className="bg-gray-800 rounded-xl p-6 shadow-xl border border-gray-700 flex flex-wrap gap-4 items-end">
           <div className="flex-1 min-w-[200px]">
             <label className="block text-sm font-medium text-gray-400 mb-2">Semester</label>
@@ -531,12 +528,6 @@ const Scheduler = () => {
         </div>
       )}
 
-      {result && result.status === 'REJECTED' && result.rejectionReason && (
-        <div role="alert" className="bg-red-950/60 border border-red-700/60 rounded-xl p-4 text-red-200 text-sm">
-          <strong className="font-bold">Timetable Rejected:</strong> {result.rejectionReason}
-        </div>
-      )}
-
       {conflictStale && result?.timetableId && (
         <div role="alert" className="bg-amber-900/40 border border-amber-600/50 rounded-xl p-4 text-amber-200 flex items-center justify-between">
           <span>This timetable was modified elsewhere (version conflict). Reload the latest version to continue.</span>
@@ -588,19 +579,14 @@ const Scheduler = () => {
           'DRAFT',
           'GENERATED',
           'VALIDATED',
-          'APPROVAL_REQUESTED',
-          'APPROVED',
           'PUBLISHED',
           'ARCHIVED',
-          'REJECTED',
         ].includes(result.status) && (
           <div
             className={`border rounded p-4 ${
-              ['OPTIMAL', 'PUBLISHED', 'APPROVED'].includes(result.status)
+              ['OPTIMAL', 'PUBLISHED', 'VALIDATED'].includes(result.status)
                 ? 'bg-green-900/20 border-green-800 text-green-200'
-                : result.status === 'REJECTED'
-                  ? 'bg-red-900/20 border-red-800 text-red-200'
-                  : 'bg-blue-900/20 border-blue-800 text-blue-200'
+                : 'bg-blue-900/20 border-blue-800 text-blue-200'
             }`}
           >
             <div className="flex flex-wrap justify-between items-start gap-4">
@@ -624,73 +610,51 @@ const Scheduler = () => {
                     </div>
                   )}
                 </div>
-                {result.rejectionReason && (
-                  <div className="mt-2 text-red-300">
-                    <strong>Rejection Reason:</strong> {result.rejectionReason}
-                  </div>
-                )}
               </div>
 
               {/* ACTION BAR */}
               <div className="flex flex-wrap gap-2">
-                {isAdminOrHod &&
-                  ['DRAFT', 'VALIDATED', 'REJECTED', 'GENERATED', 'OPTIMAL', 'FEASIBLE'].includes(result.status) && (
+                {isAdmin &&
+                  ['DRAFT', 'VALIDATED', 'GENERATED', 'OPTIMAL', 'FEASIBLE'].includes(result.status) && (
                     <button
                       onClick={async () => {
                         try {
-                          const res = await schedulerApi.requestApproval(result.timetableId, result.version);
-                          setResult({ ...result, status: res.status, version: res.version });
-                          toast.success('Approval requested');
+                          const val = await schedulerApi.validateTimetable(result.timetableId, result.version);
+                          if (val?.timetable) {
+                            setResult(normalizeTimetableResponse(val.timetable));
+                          }
+                          if (!val.isValid) {
+                            toast.error(val.errors?.[0]?.message || 'Validation failed');
+                          } else {
+                            toast.success('Final validation passed');
+                          }
                         } catch (e) {
-                          handleApiConflictOrError(e, 'Approval request failed');
+                          handleApiConflictOrError(e, 'Validation failed');
                         }
                       }}
-                      className="bg-yellow-600 hover:bg-yellow-500 text-white px-4 py-2 rounded text-sm font-bold"
+                      className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-bold"
                     >
-                      Request Approval
+                      Final Validate
                     </button>
                   )}
-                {isAdminOrHod && result.status === 'APPROVAL_REQUESTED' && (
-                  <>
+                {isAdmin &&
+                  ['DRAFT', 'VALIDATED', 'GENERATED', 'OPTIMAL', 'FEASIBLE'].includes(result.status) && (
                     <button
                       onClick={async () => {
                         try {
-                          const res = await schedulerApi.approveTimetable(result.timetableId, result.version);
-                          setResult(normalizeTimetableResponse(res));
-                          toast.success('Approved successfully');
+                          const res = await schedulerApi.publishTimetable(result.timetableId, result.version);
+                          setResult({ ...result, status: res.status, version: res.version });
+                          toast.success('Published successfully');
                         } catch (e) {
-                          handleApiConflictOrError(e, 'Approval failed');
+                          handleApiConflictOrError(e, 'Publish failed');
                         }
                       }}
-                      className="bg-green-600 hover:bg-green-500 text-white px-4 py-2 rounded text-sm font-bold shadow shadow-green-900/50"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded text-sm font-bold"
                     >
-                      Approve
+                      Publish
                     </button>
-                    <button
-                      onClick={() => setRejectModalOpen(true)}
-                      className="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded text-sm font-bold shadow shadow-red-900/50"
-                    >
-                      Reject
-                    </button>
-                  </>
-                )}
-                {isAdmin && result.status === 'APPROVED' && (
-                  <button
-                    onClick={async () => {
-                      try {
-                        const res = await schedulerApi.publishTimetable(result.timetableId, result.version);
-                        setResult({ ...result, status: res.status, version: res.version });
-                        toast.success('Published successfully');
-                      } catch (e) {
-                        handleApiConflictOrError(e, 'Publish failed');
-                      }
-                    }}
-                    className="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded text-sm font-bold"
-                  >
-                    Publish
-                  </button>
-                )}
-                {isAdminOrHod && result.status === 'PUBLISHED' && (
+                  )}
+                {isAdmin && result.status === 'PUBLISHED' && (
                   <button
                     onClick={async () => {
                       try {
@@ -706,7 +670,7 @@ const Scheduler = () => {
                     Create New Draft
                   </button>
                 )}
-                {isAdminOrHod && result.timetableId && (
+                {isAdmin && result.timetableId && (
                   <button
                     onClick={async () => {
                       try {
@@ -742,7 +706,7 @@ const Scheduler = () => {
                     </div>
                   </div>
                 )}
-                {isAdminOrHod && result.timetableId && (
+                {isAdmin && result.timetableId && (
                   <button
                     onClick={async () => {
                       try {
@@ -988,48 +952,6 @@ const Scheduler = () => {
                 ))}
               </ul>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Reject Modal */}
-      {rejectModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#0F172A] rounded-2xl w-full max-w-md border border-slate-700/50 shadow-2xl p-6">
-            <h3 className="text-xl font-bold text-white mb-4">Reject Timetable</h3>
-            <p className="text-slate-400 mb-4">Please provide a reason for rejecting this timetable draft.</p>
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              className="w-full bg-[#1E293B] border border-slate-700 rounded-xl p-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-6"
-              rows={4}
-              placeholder="e.g. Schedule for CSE is unbalanced..."
-            />
-            <div className="flex justify-end space-x-3">
-              <button
-                onClick={() => setRejectModalOpen(false)}
-                className="px-4 py-2 text-slate-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  if (!rejectReason.trim()) return toast.error('Please enter a reason');
-                  try {
-                    const res = await schedulerApi.rejectTimetable(result.timetableId, rejectReason, result.version);
-                    setResult(normalizeTimetableResponse(res));
-                    toast.success('Rejected successfully');
-                    setRejectModalOpen(false);
-                    setRejectReason('');
-                  } catch (e) {
-                    handleApiConflictOrError(e, 'Rejection failed');
-                  }
-                }}
-                className="bg-red-600 hover:bg-red-500 text-white px-6 py-2 rounded-lg font-medium shadow-lg shadow-red-500/20"
-              >
-                Submit Rejection
-              </button>
-            </div>
           </div>
         </div>
       )}

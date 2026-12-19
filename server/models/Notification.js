@@ -10,9 +10,6 @@ const NotificationSchema = new mongoose.Schema(
     type: {
       type: String,
       enum: [
-        'APPROVAL_REQUESTED',
-        'TIMETABLE_APPROVED',
-        'TIMETABLE_REJECTED',
         'TIMETABLE_PUBLISHED',
         'IMPACT_CHANGE_REQUESTED',
         'GENERAL',

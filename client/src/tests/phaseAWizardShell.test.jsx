@@ -146,13 +146,12 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
     });
   });
 
-  it('shows role-appropriate grouped sidebar for HOD (read-only master data, no User Management or Import)', async () => {
+  it('shows role-appropriate grouped sidebar for ADMIN without legacy Approvals or Exam links', async () => {
     server.use(
       http.get('/api/dashboard/summary', () =>
         HttpResponse.json({
           counts: {},
           latestTimetables: [],
-          pendingApprovals: [],
           myDrafts: [],
           latestPublished: [],
           activeWizardSessions: [],
@@ -162,7 +161,7 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
 
     render(
       <AuthContext.Provider
-        value={{ role: 'HOD', user: { name: 'CSE HOD', role: 'HOD' }, isAuthenticated: true, logout: vi.fn() }}
+        value={{ role: 'ADMIN', user: { name: 'System Admin', role: 'ADMIN' }, isAuthenticated: true, logout: vi.fn() }}
       >
         <MemoryRouter initialEntries={['/']}>
           <AppShell />
@@ -171,11 +170,13 @@ describe('Phase A: WizardShell, ContextSelector & Role Grouped Navigation', () =
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Master Data (View)')).toBeInTheDocument();
+      expect(screen.getAllByRole('link', { name: 'Master Data' }).length).toBeGreaterThan(0);
     });
-    expect(screen.getByRole('link', { name: 'Approvals' })).toBeInTheDocument();
-    expect(screen.getByText('Weekly Timetable')).toBeInTheDocument();
-    expect(screen.queryByText('User Management')).not.toBeInTheDocument();
-    expect(screen.queryByText('Import Existing')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Weekly Timetable').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Update Existing').length).toBeGreaterThan(0);
+    expect(screen.getByText('Import Existing')).toBeInTheDocument();
+    expect(screen.getByText('User Management')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Approvals' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Exam Timetable/i)).not.toBeInTheDocument();
   });
 });

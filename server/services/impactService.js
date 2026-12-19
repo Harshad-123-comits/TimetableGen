@@ -218,7 +218,6 @@ async function computeImpactReport({ timetableId, academicContext, proposedEntri
         departmentId: deptObj?._id || deptObj,
         departmentName: deptObj?.name || 'Department',
         sourceVersion: pub.version,
-        hodApproved: false,
         proposedEntries: newEntries,
         movedSessions,
       });
@@ -241,7 +240,7 @@ async function computeImpactReport({ timetableId, academicContext, proposedEntri
       departmentId: ctx.departmentId,
       divisionIds: ctx.divisionIds || [],
     },
-    status: 'PENDING_HOD_APPROVALS',
+    status: 'READY_TO_APPLY',
     reason: `Requires moving ${affectedTimetables.reduce((s, a) => s + a.movedSessions.length, 0)} session(s) across ${affectedTimetables.length} timetable(s).`,
     cascadeDepth: Number(cascadeDepth) || 1,
     affectedTimetables,
@@ -274,13 +273,9 @@ async function applyImpactReport(reportId, userId) {
     err.statusCode = 400;
     throw err;
   }
-  const unapproved = report.affectedTimetables.filter((a) => !a.hodApproved);
-  if (unapproved.length > 0) {
-    const err = new Error(
-      `Cannot apply impact report until all affected HODs approve (${unapproved.map((u) => u.departmentName).join(', ')} pending).`
-    );
+  if (report.status === 'REJECTED') {
+    const err = new Error('Impact report was rejected');
     err.statusCode = 400;
-    err.code = 'PENDING_HOD_APPROVALS';
     throw err;
   }
 

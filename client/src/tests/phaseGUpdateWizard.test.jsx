@@ -83,8 +83,8 @@ describe('Phase G: UpdateWizard Flow', () => {
           timetable: { _id: 'tt-draft-v2', status: 'VALIDATED', version: 2 },
         });
       }),
-      http.post('/api/scheduler/timetables/tt-draft-v2/request-approval', () =>
-        HttpResponse.json({ _id: 'tt-draft-v2', status: 'APPROVAL_REQUESTED', version: 2 })
+      http.post('/api/scheduler/timetables/tt-draft-v2/publish', () =>
+        HttpResponse.json({ _id: 'tt-draft-v2', status: 'PUBLISHED', version: 2 })
       )
     );
 
@@ -140,13 +140,13 @@ describe('Phase G: UpdateWizard Flow', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 5: Submit
+    // Step 5: Publish
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Publish Timetable/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish Timetable/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Approval requested for Draft v2!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Version v2 is now published!/i)).toBeInTheDocument();
     });
   });
 });

@@ -172,34 +172,14 @@ test.describe('Phase 0 Browser Smoke Test', () => {
     await expect(page.getByText(/Timetable generated successfully|COMPLETED/i).first()).toBeVisible({ timeout: 45000 });
     await page.getByRole('button', { name: /^Next$/i }).click();
 
-    // Step 6: Review -> Request Approval
-    await expect(page.getByRole('button', { name: /Request Approval/i })).toBeVisible();
-    await page.getByRole('button', { name: /Request Approval/i }).click();
-    await expect(page.getByText(/APPROVAL_REQUESTED|Approval requested/i).first()).toBeVisible({ timeout: 15000 });
+    // Step 6: Review -> Final Validate & Publish
+    await expect(page.getByRole('button', { name: /Final Validate & Publish/i })).toBeVisible();
+    await page.getByRole('button', { name: /Final Validate & Publish/i }).click();
+    await expect(page.getByText(/PUBLISHED|validated & published/i).first()).toBeVisible({ timeout: 20000 });
 
-    // Login as CSE HOD to Approve
-    await page.getByRole('button', { name: /Logout/i }).click();
-    await expect(page).toHaveURL(/\/login/);
-    await page.fill('#auth-email', 'hod@timetablegen.local');
-    await page.fill('#auth-password', 'Hod@12345');
-    await page.click('button[type="submit"]');
-    await expect(page).toHaveURL('/');
-    await page.goto('/approvals');
-    await expect(page.getByRole('button', { name: /^Approve$/i }).first()).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: /^Approve$/i }).first().click();
-    await expect(page.getByText(/Timetable approved/i).first()).toBeVisible({ timeout: 15000 });
-
-    // Login as Admin to Publish on /timetables
-    await page.getByRole('button', { name: /Logout/i }).click();
-    await expect(page).toHaveURL(/\/login/);
-    await page.fill('#auth-email', 'admin@timetablegen.local');
-    await page.fill('#auth-password', 'Admin@12345');
-    await page.click('button[type="submit"]');
-    await expect(page).toHaveURL('/');
+    // Confirm on /timetables
     await page.goto('/timetables');
-    await expect(page.getByRole('button', { name: /^Publish$/i }).first()).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: /^Publish$/i }).first().click();
-    await expect(page.getByText(/Timetable published/i).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('span').filter({ hasText: /^PUBLISHED$/ }).first()).toBeVisible({ timeout: 15000 });
 
     // 4. Update Existing Flow -> Create Draft v+1 -> Validate
     await page.goto('/timetables/update');

@@ -280,7 +280,7 @@ const ContextSelector = ({
         )}
       </div>
 
-      {/* Multi-year selection (e.g., Exam Wizard) */}
+      {/* Multi-year selection */}
       {yearMode === 'multi' && departmentId && semesterId && (
         <div>
           <span className="block text-xs font-semibold text-slate-300 mb-2">Select Years</span>

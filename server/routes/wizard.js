@@ -6,10 +6,10 @@ const { validate } = require('../middleware/validateMiddleware');
 const { sendError } = require('../middleware/errorMiddleware');
 const { wizardSessionSaveSchema } = require('../utils/schemas');
 
-const ALLOWED_TYPES = ['WEEKLY', 'UPDATE', 'EXAM'];
+const ALLOWED_TYPES = ['WEEKLY', 'UPDATE'];
 
 // List active wizard sessions for the authenticated user (optionally filtered by ?type=WEEKLY)
-router.get('/', protect, authorize('ADMIN', 'HOD'), async (req, res, next) => {
+router.get('/', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { type } = req.query;
     const filter = { userId: req.user._id };
@@ -31,7 +31,7 @@ router.get('/', protect, authorize('ADMIN', 'HOD'), async (req, res, next) => {
 });
 
 // Get a specific wizard session by ID (must belong to current user)
-router.get('/:id', protect, authorize('ADMIN', 'HOD'), async (req, res, next) => {
+router.get('/:id', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { id } = req.params;
     if (!/^[0-9a-fA-F]{24}$/.test(id)) {
@@ -53,11 +53,11 @@ router.get('/:id', protect, authorize('ADMIN', 'HOD'), async (req, res, next) =>
   }
 });
 
-// Upsert wizard session by type (WEEKLY | UPDATE | EXAM)
+// Upsert wizard session by type (WEEKLY | UPDATE)
 router.put(
   '/:type',
   protect,
-  authorize('ADMIN', 'HOD'),
+  authorize('ADMIN'),
   validate(wizardSessionSaveSchema),
   async (req, res, next) => {
     try {
@@ -85,7 +85,7 @@ router.put(
 );
 
 // Reset / delete wizard session for the authenticated user by type
-router.delete('/:type', protect, authorize('ADMIN', 'HOD'), async (req, res, next) => {
+router.delete('/:type', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const type = String(req.params.type).toUpperCase();
     if (!ALLOWED_TYPES.includes(type)) {

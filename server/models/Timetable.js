@@ -18,7 +18,7 @@ const TimetableSchema = new mongoose.Schema({
     type: String, 
     enum: [
       'GENERATED', 'OPTIMAL', 'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'ERROR', 
-      'DRAFT', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ARCHIVED', 'EXTERNAL_FIXED'
+      'DRAFT', 'VALIDATED', 'PUBLISHED', 'ARCHIVED', 'EXTERNAL_FIXED'
     ], 
     required: true 
   },

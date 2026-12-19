@@ -12,15 +12,15 @@ const {
 
 // Resource Types
 router.get('/types', protect, resourceController.getAllResourceTypes);
-router.post('/types', protect, authorize('ADMIN', 'HOD'), validate(resourceTypeCreateSchema), resourceController.createResourceType);
-router.put('/types/:id', protect, authorize('ADMIN', 'HOD'), validate(resourceTypeUpdateSchema), resourceController.updateResourceType);
-router.delete('/types/:id', protect, authorize('ADMIN', 'HOD'), resourceController.deleteResourceType);
+router.post('/types', protect, authorize('ADMIN'), validate(resourceTypeCreateSchema), resourceController.createResourceType);
+router.put('/types/:id', protect, authorize('ADMIN'), validate(resourceTypeUpdateSchema), resourceController.updateResourceType);
+router.delete('/types/:id', protect, authorize('ADMIN'), resourceController.deleteResourceType);
 
 // Resources
 router.get('/', protect, resourceController.getAllResources);
-router.post('/', protect, authorize('ADMIN', 'HOD'), validate(resourceCreateSchema), resourceController.createResource);
+router.post('/', protect, authorize('ADMIN'), validate(resourceCreateSchema), resourceController.createResource);
 router.get('/:id', protect, resourceController.getResourceById);
-router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(resourceUpdateSchema), resourceController.updateResource);
-router.delete('/:id', protect, authorize('ADMIN', 'HOD'), resourceController.deleteResource);
+router.put('/:id', protect, authorize('ADMIN'), validate(resourceUpdateSchema), resourceController.updateResource);
+router.delete('/:id', protect, authorize('ADMIN'), resourceController.deleteResource);
 
 module.exports = router;

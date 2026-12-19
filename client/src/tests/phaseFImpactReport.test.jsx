@@ -8,15 +8,15 @@ import { server } from '../mocks/server';
 import { AuthContext } from '../context/AuthContext';
 import ImpactReport from '../pages/ImpactReport';
 
-describe('Phase F: ImpactReport UI & HOD Approval Flow', () => {
+describe('Phase F: ImpactReport UI & Admin Apply Flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('allows HOD approval and then ADMIN apply to create Draft v+1 versions', async () => {
+  it('allows ADMIN to apply an impact report and create Draft v+1 versions', async () => {
     let reportState = {
       _id: 'imp1',
-      status: 'PENDING_HOD_APPROVALS',
+      status: 'READY_TO_APPLY',
       reason: 'Requires moving 1 session across 1 timetable.',
       affectedTimetables: [
         {
@@ -24,7 +24,6 @@ describe('Phase F: ImpactReport UI & HOD Approval Flow', () => {
           departmentId: 'dept-ece',
           departmentName: 'ECE',
           sourceVersion: 1,
-          hodApproved: false,
           movedSessions: [
             { sessionId: 's1', subjectName: 'Signals (EC301)', before: 'Monday P1', after: 'Tuesday P1', reason: 'Faculty clash' },
           ],
@@ -34,43 +33,16 @@ describe('Phase F: ImpactReport UI & HOD Approval Flow', () => {
 
     server.use(
       http.get('/api/scheduler/impact', () => HttpResponse.json([reportState])),
-      http.post('/api/scheduler/impact/imp1/approve', () => {
-        reportState = {
-          ...reportState,
-          status: 'READY_TO_APPLY',
-          affectedTimetables: [{ ...reportState.affectedTimetables[0], hodApproved: true }],
-        };
-        return HttpResponse.json(reportState);
-      }),
       http.post('/api/scheduler/impact/imp1/apply', () => {
         reportState = {
           ...reportState,
           status: 'APPLIED',
-          affectedTimetables: [{ ...reportState.affectedTimetables[0], hodApproved: true, createdDraftTimetableId: 'tt-ece-v2' }],
+          affectedTimetables: [{ ...reportState.affectedTimetables[0], createdDraftTimetableId: 'tt-ece-v2' }],
         };
         return HttpResponse.json({ report: reportState, createdDrafts: [{ _id: 'tt-ece-v2' }] });
       })
     );
 
-    const { unmount } = render(
-      <AuthContext.Provider value={{ role: 'HOD', user: { name: 'ECE HOD' }, isAuthenticated: true }}>
-        <MemoryRouter>
-          <ImpactReport />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Signals (EC301)')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Approve Department Impact/i }));
-    await waitFor(() => {
-      expect(screen.getByText('HOD Approved')).toBeInTheDocument();
-    });
-
-    // Now render as ADMIN to apply
-    unmount();
     render(
       <AuthContext.Provider value={{ role: 'ADMIN', user: { name: 'Admin' }, isAuthenticated: true }}>
         <MemoryRouter>
@@ -80,6 +52,7 @@ describe('Phase F: ImpactReport UI & HOD Approval Flow', () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByText('Signals (EC301)')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Apply & Create Draft v\+1 Versions/i })).toBeInTheDocument();
     });
 

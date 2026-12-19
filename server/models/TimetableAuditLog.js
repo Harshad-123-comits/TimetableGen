@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const TimetableAuditLogSchema = new mongoose.Schema({
-  entityType: { type: String, enum: ['WEEKLY', 'EXAM'], default: 'WEEKLY' },
+  entityType: { type: String, enum: ['WEEKLY'], default: 'WEEKLY' },
   timetableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Timetable', required: true },
   version: { type: Number, required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Can be null if system generated

@@ -12,9 +12,7 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
-  FileSpreadsheet,
   Database,
-  AlertTriangle,
   FileEdit,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -23,9 +21,7 @@ import { useAuth } from '../context/useAuth';
 
 const STATUS_BADGE = {
   PUBLISHED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  APPROVED: 'bg-green-500/15 text-green-300 border-green-500/30',
-  APPROVAL_REQUESTED: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  REJECTED: 'bg-red-500/15 text-red-300 border-red-500/30',
+  VALIDATED: 'bg-green-500/15 text-green-300 border-green-500/30',
   DRAFT: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
   OPTIMAL: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   FEASIBLE: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
@@ -34,7 +30,6 @@ const STATUS_BADGE = {
 const WIZARD_ROUTE_MAP = {
   WEEKLY: '/timetables/weekly/new',
   UPDATE: '/timetables/update',
-  EXAM: '/timetables/exam/new',
 };
 
 const formatContextLabel = (tt) => {
@@ -50,7 +45,6 @@ const Dashboard = () => {
   const [error, setError] = useState('');
 
   const isAdmin = role === 'ADMIN';
-  const isAdminOrHod = role === 'ADMIN' || role === 'HOD';
 
   useEffect(() => {
     let active = true;
@@ -76,7 +70,6 @@ const Dashboard = () => {
   }, []);
 
   const counts = summary?.counts || {};
-  const pendingApprovals = summary?.pendingApprovals || [];
   const myDrafts = summary?.myDrafts || [];
   const latestPublished = summary?.latestPublished || [];
   const activeWizardSessions = summary?.activeWizardSessions || [];
@@ -103,7 +96,7 @@ const Dashboard = () => {
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          {isAdminOrHod ? (
+          {isAdmin ? (
             <>
               <Link
                 to="/timetables/weekly/new"
@@ -120,28 +113,19 @@ const Dashboard = () => {
                 <span>Update Existing</span>
               </Link>
               <Link
-                to="/timetables/exam/new"
-                className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors"
-              >
-                <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-                <span>New Exam Schedule</span>
-              </Link>
-              <Link
                 to="/master-data"
                 className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors"
               >
                 <Database className="w-4 h-4" aria-hidden="true" />
                 <span>Master Data</span>
               </Link>
-              {isAdmin && (
-                <Link
-                  to="/import"
-                  className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors"
-                >
-                  <Upload className="w-4 h-4" aria-hidden="true" />
-                  <span>Import</span>
-                </Link>
-              )}
+              <Link
+                to="/import"
+                className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                <span>Import</span>
+              </Link>
             </>
           ) : (
             <Link
@@ -191,7 +175,7 @@ const Dashboard = () => {
       )}
 
       {/* Active Wizard Drafts */}
-      {isAdminOrHod && activeWizardSessions.length > 0 && (
+      {isAdmin && activeWizardSessions.length > 0 && (
         <div className="bg-indigo-950/30 border border-indigo-500/30 rounded-2xl p-5 space-y-3">
           <h3 className="text-sm font-bold text-indigo-200 uppercase tracking-wider">Resume In-Progress Wizards</h3>
           <div className="flex flex-wrap gap-3">
@@ -209,89 +193,50 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Pending Approvals + My Drafts */}
-      {isAdminOrHod && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                <span>Pending Approvals ({pendingApprovals.length})</span>
-              </h3>
-              <Link to="/approvals" className="text-xs font-semibold text-indigo-400 hover:text-indigo-300">
-                Open Queue &rarr;
-              </Link>
-            </div>
-            {pendingApprovals.length === 0 ? (
-              <p className="text-sm text-slate-400 py-4">No timetables awaiting approval.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {pendingApprovals.map((tt) => (
-                  <li
-                    key={tt._id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{formatContextLabel(tt)}</p>
-                      <p className="text-xs text-slate-400">
-                        v{tt.version ?? 1} · {tt.academicContext?.divisionIds?.map((d) => d.name || d).join(', ') || '-'}
-                      </p>
-                    </div>
-                    <Link
-                      to="/approvals"
-                      className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 text-xs font-semibold shrink-0"
-                    >
-                      Review
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+      {/* My Drafts */}
+      {isAdmin && (
+        <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 shadow-xl">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <FileEdit className="w-5 h-5 text-blue-400" aria-hidden="true" />
+              <span>My Drafts ({myDrafts.length})</span>
+            </h3>
+            <Link to="/timetables" className="text-xs font-semibold text-indigo-400 hover:text-indigo-300">
+              View All &rarr;
+            </Link>
           </div>
-
-          <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <FileEdit className="w-5 h-5 text-blue-400" aria-hidden="true" />
-                <span>My Drafts ({myDrafts.length})</span>
-              </h3>
-              <Link to="/timetables" className="text-xs font-semibold text-indigo-400 hover:text-indigo-300">
-                View All &rarr;
-              </Link>
-            </div>
-            {myDrafts.length === 0 ? (
-              <p className="text-sm text-slate-400 py-4">No draft timetables yet.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {myDrafts.map((tt) => (
-                  <li
-                    key={tt._id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{formatContextLabel(tt)}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                            STATUS_BADGE[tt.status] || 'bg-slate-800 text-slate-300 border-slate-700'
-                          }`}
-                        >
-                          {tt.status}
-                        </span>
-                        <span className="text-xs text-slate-400">v{tt.version ?? 1}</span>
-                      </div>
+          {myDrafts.length === 0 ? (
+            <p className="text-sm text-slate-400 py-4">No draft timetables yet.</p>
+          ) : (
+            <ul className="space-y-2.5">
+              {myDrafts.map((tt) => (
+                <li
+                  key={tt._id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-white truncate">{formatContextLabel(tt)}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          STATUS_BADGE[tt.status] || 'bg-slate-800 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        {tt.status}
+                      </span>
+                      <span className="text-xs text-slate-400">v{tt.version ?? 1}</span>
                     </div>
-                    <Link
-                      to={`/scheduler?id=${tt._id}`}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-semibold shrink-0"
-                    >
-                      Open
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                  </div>
+                  <Link
+                    to={`/scheduler?id=${tt._id}`}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-semibold shrink-0"
+                  >
+                    Open
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -312,7 +257,7 @@ const Dashboard = () => {
         ) : latestPublished.length === 0 ? (
           <div className="text-center py-8 text-slate-400 text-sm">
             No published timetables yet.{' '}
-            {isAdminOrHod && (
+            {isAdmin && (
               <Link to="/timetables/weekly/new" className="text-indigo-400 hover:underline font-medium">
                 Start Weekly Timetable Wizard
               </Link>

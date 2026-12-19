@@ -14,16 +14,13 @@ const { computeImpactReport, applyImpactReport } = require('../services/impactSe
 const Constraint = require('../models/Constraint');
 const { Subject } = require('../models/Subject');
 const { Faculty } = require('../models/Faculty');
-const Resource = require('../models/Resource');
 const notificationService = require('../services/notificationService');
-const { resolveUserDepartmentIds } = require('../utils/departmentScope');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
 const {
   validateMoveSchema,
   moveSessionSchema,
-  rejectTimetableSchema,
 } = require('../utils/schemas');
 
 const { validateTimetableHardened, timeToMinutes } = require('../services/timetableValidator');
@@ -122,7 +119,7 @@ function validateGenerateBody(academicContext, res) {
   return true;
 }
 
-router.post('/precheck', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/precheck', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const report = await runPrecheck(req.body || {});
     return res.json(report);
@@ -131,7 +128,7 @@ router.post('/precheck', protect, authorize('ADMIN', 'HOD'), async (req, res) =>
   }
 });
 
-router.post('/context-summary', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/context-summary', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const summary = await getContextSummary(req.body || {});
     return res.json(summary);
@@ -140,7 +137,7 @@ router.post('/context-summary', protect, authorize('ADMIN', 'HOD'), async (req, 
   }
 });
 
-router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/generate', protect, expensiveLimiter, authorize('ADMIN'), async (req, res) => {
   const academicContext = req.body;
   if (!validateGenerateBody(academicContext, res)) return;
 
@@ -159,7 +156,7 @@ router.post('/generate', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), a
 });
 
 // Async job endpoints for non-blocking generation with progress & cancellation
-router.post('/jobs', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/jobs', protect, expensiveLimiter, authorize('ADMIN'), async (req, res) => {
   const academicContext = req.body;
   if (!validateGenerateBody(academicContext, res)) return;
 
@@ -199,7 +196,7 @@ router.get('/jobs/:id', protect, (req, res) => {
   });
 });
 
-router.post('/jobs/:id/cancel', protect, authorize('ADMIN', 'HOD'), (req, res) => {
+router.post('/jobs/:id/cancel', protect, authorize('ADMIN'), (req, res) => {
   const job = solverQueue.cancelJob(req.params.id);
   if (!job) {
     return res.status(404).json({
@@ -209,15 +206,6 @@ router.post('/jobs/:id/cancel', protect, authorize('ADMIN', 'HOD'), (req, res) =
   }
   return res.json({ jobId: job.id, status: job.status });
 });
-
-async function assertHodDepartmentScope(req, timetable) {
-  if (!req.user || req.user.role !== 'HOD') return true;
-  if (!req.user.department) return true;
-  const deptIds = await resolveUserDepartmentIds(req.user.department);
-  const ttDeptId = timetable?.academicContext?.departmentId?._id || timetable?.academicContext?.departmentId;
-  if (!ttDeptId) return false;
-  return deptIds.some((id) => String(id) === String(ttDeptId));
-}
 
 router.get('/my-timetable', protect, async (req, res) => {
   try {
@@ -264,11 +252,6 @@ router.get('/timetables', protect, async (req, res) => {
     if (req.query.status) filter.status = req.query.status;
     if (req.query.department) filter['academicContext.departmentId'] = req.query.department;
     if (req.query.semester) filter['academicContext.semesterId'] = req.query.semester;
-
-    if (req.user && req.user.role === 'HOD' && req.query.status === 'APPROVAL_REQUESTED' && req.user.department) {
-      const deptIds = await resolveUserDepartmentIds(req.user.department);
-      filter['academicContext.departmentId'] = { $in: deptIds };
-    }
 
     if (req.user && req.user.role === 'FACULTY') {
       filter.status = 'PUBLISHED';
@@ -353,7 +336,7 @@ router.get('/timetables/:id', protect, async (req, res) => {
   }
 });
 
-router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(validateMoveSchema), async (req, res) => {
+router.post('/validate-move', protect, authorize('ADMIN'), validate(validateMoveSchema), async (req, res) => {
   try {
     const { timetableId, sessionId, targetDay, targetStartPeriodId } = req.body;
     
@@ -401,8 +384,8 @@ router.post('/validate-move', protect, authorize('ADMIN', 'HOD'), validate(valid
   }
 });
 
-// Note: move endpoint requires ADMIN/HOD auth and uses atomic optimistic locking on version
-router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(moveSessionSchema), async (req, res) => {
+// Note: move endpoint requires ADMIN auth and uses atomic optimistic locking on version
+router.put('/timetables/:id/move', protect, authorize('ADMIN'), validate(moveSessionSchema), async (req, res) => {
   try {
     const { sessionId, targetDay, targetStartPeriodId, expectedVersion } = req.body;
 
@@ -457,7 +440,7 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
     }
 
     const oldStatus = timetable.status;
-    const newStatus = ['GENERATED', 'OPTIMAL', 'FEASIBLE', 'VALIDATED', 'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED'].includes(timetable.status)
+    const newStatus = ['GENERATED', 'OPTIMAL', 'FEASIBLE', 'VALIDATED'].includes(timetable.status)
       ? 'DRAFT'
       : timetable.status;
 
@@ -501,7 +484,7 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN', 'HOD'), validate(
   }
 });
 
-router.patch('/timetables/:id/lock', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.patch('/timetables/:id/lock', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { sessionId, locked, expectedVersion } = req.body || {};
     if (!sessionId || typeof locked !== 'boolean') {
@@ -547,7 +530,7 @@ router.patch('/timetables/:id/lock', protect, authorize('ADMIN', 'HOD'), async (
   }
 });
 
-router.post('/timetables/:id/resolve-unlocked', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/resolve-unlocked', protect, expensiveLimiter, authorize('ADMIN'), async (req, res) => {
   try {
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id).lean();
@@ -636,7 +619,7 @@ router.post('/timetables/:id/resolve-unlocked', protect, expensiveLimiter, autho
   }
 });
 
-router.post('/timetables/:id/ai-edit-preview', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/ai-edit-preview', protect, expensiveLimiter, authorize('ADMIN'), async (req, res) => {
   try {
     const { naturalLanguage } = req.body || {};
     if (!naturalLanguage || !String(naturalLanguage).trim()) {
@@ -753,7 +736,7 @@ router.post('/timetables/:id/ai-edit-preview', protect, expensiveLimiter, author
   }
 });
 
-router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { previewEntries, expectedVersion, proposal, saveRule = false } = req.body || {};
     if (!Array.isArray(previewEntries) || previewEntries.length === 0) {
@@ -806,7 +789,7 @@ router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN', 'HOD'),
   }
 });
 
-router.post('/timetables/:id/validate', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/validate', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id).lean();
@@ -867,7 +850,7 @@ router.post('/timetables/:id/validate', protect, authorize('ADMIN', 'HOD'), asyn
 
     const currentVersion = timetable.version !== undefined ? timetable.version : 1;
     let updated = timetable;
-    if (['DRAFT', 'REJECTED', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(timetable.status)) {
+    if (['DRAFT', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(timetable.status)) {
       updated = await Timetable.findOneAndUpdate(
         { _id: timetable._id, version: currentVersion },
         { $set: { status: 'VALIDATED', validatedAt: new Date(), validatedBy: req.user._id }, $inc: { version: 1 } },
@@ -898,7 +881,7 @@ router.post('/timetables/:id/validate', protect, authorize('ADMIN', 'HOD'), asyn
   }
 });
 
-router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/timetables/:id/create-draft', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const source = await Timetable.findById(req.params.id);
     if (!source) return res.status(404).json({ message: 'Not found' });
@@ -906,8 +889,8 @@ router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), 
       return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
     }
     
-    if (source.status !== 'PUBLISHED' && source.status !== 'APPROVED') {
-      return res.status(400).json({ message: 'Can only create draft from PUBLISHED or APPROVED' });
+    if (source.status !== 'PUBLISHED') {
+      return res.status(400).json({ message: 'Can only create draft from PUBLISHED' });
     }
 
     const newTimetable = new Timetable({
@@ -942,176 +925,25 @@ router.post('/timetables/:id/create-draft', protect, authorize('ADMIN', 'HOD'), 
   }
 });
 
-router.post('/timetables/:id/request-approval', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
-  try {
-    const { expectedVersion } = req.body || {};
-    const timetable = await Timetable.findById(req.params.id);
-    if (!timetable) return res.status(404).json({ message: 'Not found' });
-    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
-      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
-    }
-    if (!['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED', 'REJECTED'].includes(timetable.status)) {
-      return res.status(400).json({ message: 'Invalid status transition' });
-    }
-    if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
-      configurationSnapshot: timetable.configurationSnapshot,
-      excludeTimetableId: timetable._id,
-    });
-    try {
-      validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
-    } catch (valErr) {
-      return res.status(400).json({ message: 'Timetable is invalid', error: valErr.message });
-    }
-
-    const oldStatus = timetable.status;
-    const updated = await Timetable.findOneAndUpdate(
-      { _id: timetable._id, version: timetable.version },
-      { 
-        $set: { status: 'APPROVAL_REQUESTED', approvalRequestedAt: new Date(), approvalRequestedBy: req.user ? req.user._id : null },
-        $inc: { version: 1 }
-      },
-      { returnDocument: 'after' }
-    );
-    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    await TimetableAuditLog.create({
-      timetableId: updated._id,
-      version: updated.version,
-      userId: req.user ? req.user._id : null,
-      action: 'REQUEST_APPROVAL',
-      oldStatus,
-      newStatus: updated.status
-    });
-
-    notificationService.notifyApprovalRequested(updated).catch(() => {});
-
-    res.json(updated);
-  } catch (error) {
-    res.status(500).json({ message: 'Error', error: error.message });
-  }
-});
-
-router.post('/timetables/:id/approve', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
-  try {
-    const { expectedVersion } = req.body || {};
-    const timetable = await Timetable.findById(req.params.id);
-    if (!timetable) return res.status(404).json({ message: 'Not found' });
-    if (!(await assertHodDepartmentScope(req, timetable))) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: 'HOD_DEPARTMENT_MISMATCH',
-          message: 'HOD can only approve timetables belonging to their own department.',
-        },
-      });
-    }
-    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
-      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
-    }
-    if (timetable.status !== 'APPROVAL_REQUESTED') return res.status(400).json({ message: 'Invalid status transition' });
-    if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
-      configurationSnapshot: timetable.configurationSnapshot,
-      excludeTimetableId: timetable._id,
-    });
-    try {
-      validateTimetableHardened({ status: timetable.status, timetable: timetable.entries }, schedulerInput);
-    } catch (valErr) {
-      return res.status(400).json({ message: 'Timetable is invalid', error: valErr.message });
-    }
-
-    const oldStatus = timetable.status;
-    const updated = await Timetable.findOneAndUpdate(
-      { _id: timetable._id, version: timetable.version },
-      { 
-        $set: { status: 'APPROVED', approvedAt: new Date(), approvedBy: req.user ? req.user._id : null },
-        $inc: { version: 1 }
-      },
-      { returnDocument: 'after' }
-    );
-    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    await TimetableAuditLog.create({
-      timetableId: updated._id,
-      version: updated.version,
-      userId: req.user ? req.user._id : null,
-      action: 'APPROVED',
-      oldStatus,
-      newStatus: updated.status
-    });
-
-    notificationService.notifyApprovalDecision(updated, 'APPROVED').catch(() => {});
-
-    res.json(updated);
-  } catch (error) {
-    res.status(500).json({ message: 'Error', error: error.message });
-  }
-});
-
-router.post('/timetables/:id/reject', protect, authorize('ADMIN', 'HOD'), validate(rejectTimetableSchema), async (req, res) => {
-  try {
-    const { reason, expectedVersion } = req.body || {};
-    if (!reason) return res.status(400).json({ message: 'Rejection reason required' });
-
-    const timetable = await Timetable.findById(req.params.id);
-    if (!timetable) return res.status(404).json({ message: 'Not found' });
-    if (!(await assertHodDepartmentScope(req, timetable))) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: 'HOD_DEPARTMENT_MISMATCH',
-          message: 'HOD can only reject timetables belonging to their own department.',
-        },
-      });
-    }
-    if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
-      return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
-    }
-    if (timetable.status !== 'APPROVAL_REQUESTED') return res.status(400).json({ message: 'Invalid status transition' });
-    if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    const oldStatus = timetable.status;
-    const updated = await Timetable.findOneAndUpdate(
-      { _id: timetable._id, version: timetable.version },
-      { 
-        $set: { status: 'REJECTED', rejectedAt: new Date(), rejectedBy: req.user ? req.user._id : null, rejectionReason: reason },
-        $inc: { version: 1 }
-      },
-      { returnDocument: 'after' }
-    );
-    if (!updated) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
-
-    await TimetableAuditLog.create({
-      timetableId: updated._id,
-      version: updated.version,
-      userId: req.user ? req.user._id : null,
-      action: 'REJECTED',
-      oldStatus,
-      newStatus: updated.status,
-      details: { reason }
-    });
-
-    notificationService.notifyApprovalDecision(updated, 'REJECTED', reason).catch(() => {});
-
-    res.json(updated);
-  } catch (error) {
-    res.status(500).json({ message: 'Error', error: error.message });
-  }
-});
-
 router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { expectedVersion } = req.body || {};
+    if (expectedVersion === undefined || expectedVersion === null) {
+      return res.status(400).json({
+        success: false,
+        message: 'expectedVersion is required to publish',
+        error: { code: 'EXPECTED_VERSION_REQUIRED', message: 'expectedVersion is required to publish' },
+      });
+    }
     const timetable = await Timetable.findById(req.params.id);
     if (!timetable) return res.status(404).json({ message: 'Not found' });
     if (timetable.isFixed || timetable.status === 'EXTERNAL_FIXED') {
       return res.status(403).json({ message: 'FIXED_TIMETABLE_READ_ONLY' });
     }
-    if (timetable.status !== 'APPROVED') return res.status(400).json({ message: 'Invalid status transition' });
-    if (expectedVersion !== undefined && timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
+    if (!['DRAFT', 'VALIDATED', 'OPTIMAL', 'FEASIBLE', 'GENERATED'].includes(timetable.status)) {
+      return res.status(400).json({ message: 'Invalid status transition' });
+    }
+    if (timetable.version !== expectedVersion) return res.status(409).json({ message: 'TIMETABLE_CHANGED' });
 
     const schedulerInput = await buildSchedulerInput(timetable.academicContext, {
       configurationSnapshot: timetable.configurationSnapshot,
@@ -1182,82 +1014,7 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
   }
 });
 
-router.get('/timetables/:id/review-diff', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
-  try {
-    const timetable = await Timetable.findById(req.params.id)
-      .populate('academicContext.departmentId', 'name code')
-      .populate('academicContext.semesterId', 'name')
-      .populate('academicContext.divisionIds', 'name')
-      .lean();
-    if (!timetable) return res.status(404).json({ message: 'Timetable not found' });
-
-    let previousTimetable = null;
-    if (timetable.sourceTimetableId) {
-      previousTimetable = await Timetable.findById(timetable.sourceTimetableId).lean();
-    }
-    if (!previousTimetable && timetable.academicContext?.semesterId) {
-      const semId = timetable.academicContext.semesterId._id || timetable.academicContext.semesterId;
-      const deptId = timetable.academicContext.departmentId?._id || timetable.academicContext.departmentId;
-      previousTimetable = await Timetable.findOne({
-        _id: { $ne: timetable._id },
-        status: 'PUBLISHED',
-        'academicContext.semesterId': semId,
-        ...(deptId ? { 'academicContext.departmentId': deptId } : {}),
-      })
-        .sort({ publishedAt: -1, version: -1 })
-        .lean();
-    }
-
-    const [subjects, faculties, resources] = await Promise.all([
-      Subject.find({}).select('name code').lean(),
-      Faculty.find({}).select('name').lean(),
-      Resource.find({}).select('name code').lean(),
-    ]);
-    const subMap = new Map(subjects.map((s) => [String(s._id), `${s.name} (${s.code})`]));
-    const facMap = new Map(faculties.map((f) => [String(f._id), f.name]));
-    const resMap = new Map(resources.map((r) => [String(r._id), r.name]));
-
-    const formatSlot = (e) =>
-      e ? `${e.day} ${e.startPeriodId} · ${resMap.get(String(e.resourceId)) || 'Room'} · ${facMap.get(String(e.facultyId)) || 'Faculty'}` : 'Not scheduled';
-
-    const prevMap = new Map((previousTimetable?.entries || []).map((e) => [String(e.sessionId), e]));
-    const currMap = new Map((timetable.entries || []).map((e) => [String(e.sessionId), e]));
-    const allIds = new Set([...prevMap.keys(), ...currMap.keys()]);
-
-    const diff = [];
-    for (const sid of allIds) {
-      const before = prevMap.get(sid);
-      const after = currMap.get(sid);
-      const beforeStr = formatSlot(before);
-      const afterStr = formatSlot(after);
-      const ref = after || before;
-      let changeType = 'UNCHANGED';
-      if (!before && after) changeType = 'ADDED';
-      else if (before && !after) changeType = 'REMOVED';
-      else if (beforeStr !== afterStr) changeType = 'MOVED';
-
-      diff.push({
-        sessionId: sid,
-        subjectName: subMap.get(String(ref?.subjectId)) || sid,
-        before: beforeStr,
-        after: afterStr,
-        changeType,
-      });
-    }
-
-    return res.json({
-      timetable,
-      previousTimetable: previousTimetable
-        ? { _id: previousTimetable._id, version: previousTimetable.version, status: previousTimetable.status }
-        : null,
-      diff,
-    });
-  } catch (err) {
-    return res.status(500).json({ message: 'Failed to compute review diff', error: err.message });
-  }
-});
-
-router.get('/timetables/:id/audit', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.get('/timetables/:id/audit', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const logs = await TimetableAuditLog.find({ timetableId: req.params.id }).sort({ timestamp: -1 });
     res.json(logs);
@@ -1267,7 +1024,7 @@ router.get('/timetables/:id/audit', protect, authorize('ADMIN', 'HOD'), async (r
 });
 
 // --- Phase F: Impact Report & Rollback ---
-router.post('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/impact', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const result = await computeImpactReport({
       ...req.body,
@@ -1284,21 +1041,16 @@ router.post('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
   }
 });
 
-router.get('/impact', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.get('/impact', protect, authorize('ADMIN'), async (_req, res) => {
   try {
-    const filter = {};
-    if (req.user?.role === 'HOD' && req.user.department) {
-      const deptIds = await resolveUserDepartmentIds(req.user.department);
-      filter['affectedTimetables.departmentId'] = { $in: deptIds };
-    }
-    const reports = await ImpactReport.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const reports = await ImpactReport.find({}).sort({ createdAt: -1 }).limit(30).lean();
     return res.json(reports);
   } catch (err) {
     return res.status(500).json({ message: 'Failed to load impact reports', error: err.message });
   }
 });
 
-router.get('/impact/:id', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.get('/impact/:id', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const report = await ImpactReport.findById(req.params.id).lean();
     if (!report) return res.status(404).json({ message: 'Impact report not found' });
@@ -1308,51 +1060,7 @@ router.get('/impact/:id', protect, authorize('ADMIN', 'HOD'), async (req, res) =
   }
 });
 
-router.post('/impact/:id/approve', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
-  try {
-    const report = await ImpactReport.findById(req.params.id);
-    if (!report) return res.status(404).json({ message: 'Impact report not found' });
-
-    const { departmentId } = req.body || {};
-    let allowedDeptIds = null;
-    if (req.user.role === 'HOD') {
-      allowedDeptIds = (await resolveUserDepartmentIds(req.user.department)).map(String);
-    } else if (departmentId) {
-      allowedDeptIds = [String(departmentId)];
-    }
-
-    let matchedAny = false;
-    for (const item of report.affectedTimetables) {
-      const itemDept = String(item.departmentId);
-      if (allowedDeptIds && !allowedDeptIds.includes(itemDept)) continue;
-      if (!allowedDeptIds && departmentId && itemDept !== String(departmentId)) continue;
-      item.hodApproved = true;
-      item.hodApprovedBy = req.user._id;
-      item.hodApprovedAt = new Date();
-      matchedAny = true;
-    }
-
-    if (!matchedAny) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: 'HOD_DEPARTMENT_MISMATCH',
-          message: 'No affected department in this impact report matches your department.',
-        },
-      });
-    }
-
-    if (report.affectedTimetables.every((a) => a.hodApproved)) {
-      report.status = 'READY_TO_APPLY';
-    }
-    await report.save();
-    return res.json(report);
-  } catch (err) {
-    return res.status(500).json({ message: 'Failed to approve impact report', error: err.message });
-  }
-});
-
-router.post('/impact/:id/reject', protect, authorize('ADMIN', 'HOD'), async (req, res) => {
+router.post('/impact/:id/reject', protect, authorize('ADMIN'), async (req, res) => {
   try {
     const { reason } = req.body || {};
     if (!reason || !String(reason).trim()) {

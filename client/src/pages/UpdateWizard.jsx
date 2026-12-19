@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, CheckCircle2, AlertCircle, Send, RefreshCw, GitBranch } from 'lucide-react';
+import { Copy, CheckCircle2, AlertCircle, UploadCloud, RefreshCw, GitBranch } from 'lucide-react';
 import toast from 'react-hot-toast';
 import WizardShell from '../components/wizard/WizardShell';
 import ContextSelector from '../components/wizard/ContextSelector';
@@ -38,12 +38,12 @@ const STEPS = [
     title: 'Validate',
     validate: (_ctx, stepData) => {
       if (!stepData?.validationResult?.isValid) {
-        return 'Validate the draft timetable with zero errors before submitting.';
+        return 'Validate the draft timetable with zero errors before publishing.';
       }
       return true;
     },
   },
-  { key: 'submit', title: 'Submit' },
+  { key: 'submit', title: 'Publish' },
 ];
 
 const LoadPublishedStep = ({ context, stepData, setStepData, next }) => {
@@ -249,7 +249,7 @@ const ValidateStep = ({ stepData, setStepData }) => {
         </ul>
       ) : (
         <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-sm text-emerald-200">
-          Your updated draft fits cleanly around all published and fixed timetables. Click Next to submit for approval.
+          Your updated draft fits cleanly around all published and fixed timetables. Click Next to publish.
         </div>
       )}
     </div>
@@ -257,40 +257,43 @@ const ValidateStep = ({ stepData, setStepData }) => {
 };
 
 const SubmitStep = ({ stepData, setStepData }) => {
-  const [submitting, setSubmitting] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
-  const handleSubmit = async () => {
+  const handlePublish = async () => {
     if (!stepData?.draftTimetableId) return;
-    setSubmitting(true);
+    setPublishing(true);
     try {
-      const updated = await schedulerApi.requestApproval(stepData.draftTimetableId, stepData.draftVersion);
+      const updated = await schedulerApi.publishTimetable(stepData.draftTimetableId, stepData.draftVersion);
       setStepData((prev) => ({
         ...prev,
-        submitted: true,
+        published: true,
         draftVersion: updated.version,
       }));
-      toast.success('Submitted for HOD approval!');
+      toast.success('Updated timetable published and faculty notified!');
     } catch (err) {
-      toast.error(err?.message || 'Failed to submit for approval');
+      toast.error(err?.message || 'Failed to publish timetable');
     } finally {
-      setSubmitting(false);
+      setPublishing(false);
     }
   };
 
   return (
     <div className="space-y-5">
-      <h3 className="text-lg font-semibold text-white">Submit Updated Timetable for Approval</h3>
-      {stepData?.submitted ? (
+      <h3 className="text-lg font-semibold text-white">Final Validation Complete — Publish Updated Timetable</h3>
+      {stepData?.published ? (
         <div className="p-5 rounded-xl bg-emerald-950/40 border border-emerald-700/50 space-y-3">
           <div className="text-emerald-200 font-semibold">
-            Approval requested for Draft v{stepData.draftVersion}!
+            Version v{stepData.draftVersion} is now published!
           </div>
           <p className="text-xs text-slate-300">
-            The department HOD has been notified. Once approved, an Admin can publish this version (archiving the previous one).
+            Previous published versions with overlapping divisions were archived automatically and affected faculty have been notified.
           </p>
           <div className="flex gap-3">
-            <Link to="/approvals" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">
-              View Approvals Queue
+            <Link
+              to={`/scheduler?id=${stepData.draftTimetableId}`}
+              className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+            >
+              View Published Timetable
             </Link>
             <Link to="/timetables" className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold">
               All Timetables
@@ -300,16 +303,16 @@ const SubmitStep = ({ stepData, setStepData }) => {
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-slate-300">
-            Draft v{stepData?.draftVersion} is validated and ready. Submit it to enter the HOD approval queue.
+            Draft v{stepData?.draftVersion} passed validation around all published and fixed timetables. Publish now to replace the prior version and notify faculty.
           </p>
           <button
             type="button"
-            disabled={submitting}
-            onClick={handleSubmit}
+            disabled={publishing}
+            onClick={handlePublish}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold"
           >
-            <Send className="w-4 h-4" aria-hidden="true" />
-            <span>{submitting ? 'Submitting...' : 'Submit for Approval'}</span>
+            <UploadCloud className="w-4 h-4" aria-hidden="true" />
+            <span>{publishing ? 'Publishing...' : 'Publish Timetable'}</span>
           </button>
         </div>
       )}
@@ -322,7 +325,7 @@ const UpdateWizard = () => {
     <WizardShell
       type="UPDATE"
       title="Update Existing Timetable"
-      subtitle="Select a published timetable, create draft v+1, edit with live validation, validate against other timetables, and submit for approval."
+      subtitle="Select a published timetable, create draft v+1, edit with live validation, run final validation around other timetables, and publish."
       steps={STEPS}
       initialContext={{
         academicYearId: '',
@@ -361,7 +364,7 @@ const UpdateWizard = () => {
           return (
             <TimetableReviewEditor
               timetableId={stepData?.draftTimetableId}
-              showApprovalAction={false}
+              showPublishAction={false}
               onTimetableUpdated={(tt) =>
                 setStepData((prev) => ({
                   ...prev,

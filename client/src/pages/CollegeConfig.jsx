@@ -7,7 +7,7 @@ const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 const CollegeConfig = () => {
   const { role } = useAuth();
-  const canEdit = role !== 'HOD' && role !== 'FACULTY';
+  const canEdit = role !== 'FACULTY';
 
   const [config, setConfig] = useState({
     name: '',

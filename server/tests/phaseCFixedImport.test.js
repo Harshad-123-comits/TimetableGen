@@ -125,7 +125,7 @@ describe('Phase C: CSV/Manual Import & EXTERNAL_FIXED Occupancy', () => {
 
     const ttId = importRes.body._id;
 
-    // Cannot move, create draft, request approval, or publish an EXTERNAL_FIXED timetable
+    // Cannot move, create draft, or publish an EXTERNAL_FIXED timetable
     const moveRes = await request(app)
       .put(`/api/scheduler/timetables/${ttId}/move`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -142,10 +142,11 @@ describe('Phase C: CSV/Manual Import & EXTERNAL_FIXED Occupancy', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(draftRes.statusCode).toBe(403);
 
-    const reqAppRes = await request(app)
-      .post(`/api/scheduler/timetables/${ttId}/request-approval`)
-      .set('Authorization', `Bearer ${adminToken}`);
-    expect(reqAppRes.statusCode).toBe(403);
+    const pubRes = await request(app)
+      .post(`/api/scheduler/timetables/${ttId}/publish`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ expectedVersion: 1 });
+    expect(pubRes.statusCode).toBe(403);
 
     // Scheduler input for Div B must include Div A's EXTERNAL_FIXED slot in fixedOccupancy
     const schedInput = await buildSchedulerInput({

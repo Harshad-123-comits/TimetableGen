@@ -9,15 +9,15 @@ React Frontend (Vite SPA / Nginx)
       │  HTTPS / REST + JWT + Optimistic Locking
       ▼
 Express 5 API Server (Node.js 20)
-  ├── Auth (bcryptjs + 15m JWT + rotated refresh tokens + RBAC + HOD dept scoping)
+  ├── Auth (bcryptjs + 15m JWT + rotated refresh tokens + ADMIN/FACULTY RBAC)
   ├── Validation & Security (Zod, Express 5 NoSQL sanitizer, Pino + Request IDs, Rate Limits)
   ├── Master Data Hub (`GET /api/setup/status`), Wizard Sessions (`WizardSession`) & Notifications
   ├── Bounded Solver Queue (async jobs: POST /jobs, GET /jobs/:id, POST /jobs/:id/cancel)
   └── Hardened Node Validator, Pre-check, Impact Report & Export Services (CSV / PDF)
       │  Child Process (`PYTHON_EXECUTABLE`, stdin/stdout JSON)
       ▼
-Python OR-Tools CP-SAT Solvers (`scheduler/main.py` & `scheduler/exam_solver.py`)
-  └── Weekly lectures/labs (fixed/locked/min-change) + Exam seating/invigilation scheduler
+Python OR-Tools CP-SAT Solver (`scheduler/main.py`)
+  └── Weekly lectures/labs (fixed/locked/min-change constraints)
       │
       ▼
 MongoDB (Indexed collections + Timetable configuration snapshots + Audit logs)
@@ -25,8 +25,7 @@ MongoDB (Indexed collections + Timetable configuration snapshots + Audit logs)
 
 ## Roles & Permissions
 
-| **ADMIN** | Full system access: Master Data Hub setup, user management (`/users`, `/api/auth/register`), CSV/OCR/Manual fixed timetable import, Weekly / Update / Exam wizards, grid/AI editing, session locking, impact report apply, rollback, publishing, and exports. |
-| **HOD** | Department-scoped governance: read-only Master Data Hub view, generating/editing departmental timetables, side-by-side Approvals queue (approve or reject with mandatory reason for own department), and approving cross-department impact reports. |
+| **ADMIN** | Full system access: Master Data Hub setup, user management (`/users`, `/api/auth/register`), CSV/OCR/Manual fixed timetable import, Weekly / Update wizards, grid/AI editing, session locking, final validation, impact report confirm/apply, rollback, publishing, and exports. |
 | **FACULTY** | Read-only access to own published weekly grid (`/my-timetable`) with PDF export, in-app notifications, and viewing/updating own availability & leave. |
 
 For detailed workflow diagrams, lifecycle state transitions, and the complete role permission matrix, see [`docs/WORKFLOW.md`](./docs/WORKFLOW.md).
@@ -96,7 +95,7 @@ Use the included seed scripts in `server/`:
   cd server
   npm run seed:admin
   ```
-- **Complete working Demo College** (config, years, semesters, departments, 2 divisions, 4 batches, rooms, labs, equipment, 6 faculty + availability, subjects, sessions, constraints, plus `ADMIN`, `HOD`, and `FACULTY` logins):
+- **Complete working Demo College** (config, years, semesters, departments, 2 divisions, 4 batches, rooms, labs, equipment, 6 faculty + availability, subjects, sessions, constraints, plus `ADMIN` and `FACULTY` logins):
   ```bash
   cd server
   npm run seed:demo
@@ -157,7 +156,7 @@ scheduler/venv/Scripts/python.exe -m pytest scheduler/   # Windows
 
 - **Solver unavailable / `/api/health` returns 503**: Ensure `scheduler/venv` exists and has `ortools` + `pydantic` installed, or set `PYTHON_EXECUTABLE` in `.env` to your Python binary.
 - **401 Unauthorized loops**: Check that `JWT_SECRET` is configured and stable across server restarts, and verify your system clock matches token expiry.
-- **409 Conflict (`TIMETABLE_CHANGED`) when dragging sessions or approving**: Another user or tab updated the timetable version; click **Reload** in the conflict banner to fetch the latest version before re-applying changes.
+- **409 Conflict (`TIMETABLE_CHANGED`) when dragging sessions or publishing**: Another user or tab updated the timetable version; click **Reload** in the conflict banner to fetch the latest version before re-applying changes.
 - **429 Too Many Requests**: Auth routes allow 20 requests/15 min and solver generation allows 10 runs/15 min (keyed by authenticated user); wait for the duration shown in the `Retry-After` toast notice.
 - **PDF OCR fails without Cloud Storage**: Google Vision async PDF OCR uses `GCS_BUCKET_NAME` when configured; otherwise it automatically falls back to local `pdftoppm` rendering if `poppler-utils` is installed on the host/container.
 - **Solver returns `INFEASIBLE`**: Review the structured conflict diagnostics surfaced below the scheduler grid (e.g., excessive faculty consecutive limits, insufficient lab workstations, or conflicting active rules).

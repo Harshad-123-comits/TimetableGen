@@ -11,8 +11,6 @@ import {
   X,
   Database,
   RefreshCw,
-  FileSpreadsheet,
-  CheckCircle2,
   Bell,
   Clock,
   GitBranch,
@@ -43,8 +41,6 @@ import Import from './pages/Import';
 import MasterDataHub from './pages/MasterDataHub';
 import WeeklyWizard from './pages/WeeklyWizard';
 import UpdateWizard from './pages/UpdateWizard';
-import ExamWizard from './pages/ExamWizard';
-import Approvals from './pages/Approvals';
 import ImpactReport from './pages/ImpactReport';
 import MyTimetable from './pages/MyTimetable';
 import Notifications from './pages/Notifications';
@@ -78,7 +74,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/master-data"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><MasterDataHub /></PageWrapper>
             </ProtectedRoute>
           }
@@ -86,7 +82,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/import"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><Import /></PageWrapper>
             </ProtectedRoute>
           }
@@ -102,7 +98,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/timetables/weekly/new"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><WeeklyWizard /></PageWrapper>
             </ProtectedRoute>
           }
@@ -110,31 +106,15 @@ const AnimatedRoutes = () => {
         <Route
           path="/timetables/update"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><UpdateWizard /></PageWrapper>
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/timetables/exam/new"
-          element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
-              <PageWrapper><ExamWizard /></PageWrapper>
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/approvals"
-          element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
-              <PageWrapper><Approvals /></PageWrapper>
             </ProtectedRoute>
           }
         />
         <Route
           path="/impact-report"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><ImpactReport /></PageWrapper>
             </ProtectedRoute>
           }
@@ -142,7 +122,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/my-timetable"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD', 'FACULTY']}>
+            <ProtectedRoute allowedRoles={['ADMIN', 'FACULTY']}>
               <PageWrapper><MyTimetable /></PageWrapper>
             </ProtectedRoute>
           }
@@ -166,7 +146,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/college-config"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><CollegeConfig /></PageWrapper>
             </ProtectedRoute>
           }
@@ -174,7 +154,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/academic-hierarchy"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><AcademicHierarchy /></PageWrapper>
             </ProtectedRoute>
           }
@@ -182,7 +162,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/faculty"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD', 'FACULTY']}>
+            <ProtectedRoute allowedRoles={['ADMIN', 'FACULTY']}>
               <PageWrapper><FacultyManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -190,7 +170,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/faculty/availability"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD', 'FACULTY']}>
+            <ProtectedRoute allowedRoles={['ADMIN', 'FACULTY']}>
               <PageWrapper><FacultyAvailability /></PageWrapper>
             </ProtectedRoute>
           }
@@ -198,7 +178,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/subjects"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><SubjectManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -206,7 +186,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/resources"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><ResourceManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -214,7 +194,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/resource-types"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><ResourceTypeManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -222,7 +202,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/equipment"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><EquipmentManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -230,7 +210,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/constraints"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><ConstraintManager /></PageWrapper>
             </ProtectedRoute>
           }
@@ -238,7 +218,7 @@ const AnimatedRoutes = () => {
         <Route
           path="/constraints/ai"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'HOD']}>
+            <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><AIConstraintAssistant /></PageWrapper>
             </ProtectedRoute>
           }
@@ -278,8 +258,6 @@ export const AppShell = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const isAdmin = role === 'ADMIN';
-  const isHod = role === 'HOD';
-  const isAdminOrHod = isAdmin || isHod;
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -361,7 +339,7 @@ export const AppShell = () => {
             />
 
             {/* Setup (Master Data) */}
-            {isAdminOrHod && (
+            {isAdmin && (
               <>
                 <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Setup
@@ -369,7 +347,7 @@ export const AppShell = () => {
                 <NavLinkItem
                   to="/master-data"
                   icon={Database}
-                  label={isHod ? 'Master Data (View)' : 'Master Data'}
+                  label="Master Data"
                   active={location.pathname === '/master-data'}
                 />
               </>
@@ -390,8 +368,8 @@ export const AppShell = () => {
               </>
             )}
 
-            {/* Timetables (ADMIN & HOD) */}
-            {isAdminOrHod ? (
+            {/* Timetables (ADMIN) or Schedule (FACULTY) */}
+            {isAdmin ? (
               <>
                 <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Timetables
@@ -409,12 +387,6 @@ export const AppShell = () => {
                   active={location.pathname.startsWith('/timetables/update')}
                 />
                 <NavLinkItem
-                  to="/timetables/exam/new"
-                  icon={FileSpreadsheet}
-                  label="Exam Timetable"
-                  active={location.pathname.startsWith('/timetables/exam')}
-                />
-                <NavLinkItem
                   to="/timetables"
                   icon={ListChecks}
                   label="All Timetables"
@@ -425,16 +397,6 @@ export const AppShell = () => {
                   icon={GitBranch}
                   label="Impact Report"
                   active={location.pathname === '/impact-report'}
-                />
-
-                <div className="px-3 pt-5 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  Approvals
-                </div>
-                <NavLinkItem
-                  to="/approvals"
-                  icon={CheckCircle2}
-                  label="Approvals"
-                  active={location.pathname === '/approvals'}
                 />
               </>
             ) : (

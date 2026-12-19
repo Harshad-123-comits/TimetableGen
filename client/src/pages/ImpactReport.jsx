@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { GitBranch, Check, X, Play, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { GitBranch, X, Play, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { schedulerApi } from '../services/schedulerApi';
 import { useAuth } from '../context/useAuth';
@@ -42,7 +42,7 @@ const ImpactReport = () => {
       if (!res.hasImpact) {
         toast.success(res.message || 'No other timetables impacted.');
       } else {
-        toast.success('Impact report generated and affected HODs notified.');
+        toast.success('Impact report generated. Review moved sessions and confirm to apply.');
       }
       await loadReports();
     } catch (err) {
@@ -52,19 +52,9 @@ const ImpactReport = () => {
     }
   };
 
-  const handleApproveDept = async (reportId, departmentId) => {
-    try {
-      await schedulerApi.approveImpact(reportId, departmentId);
-      toast.success('Department impact approved!');
-      await loadReports();
-    } catch (err) {
-      toast.error(err?.message || 'Failed to approve impact');
-    }
-  };
-
   const handleReject = async (reportId) => {
     try {
-      await schedulerApi.rejectImpact(reportId, 'Rejected by reviewer');
+      await schedulerApi.rejectImpact(reportId, 'Rejected by administrator');
       toast.success('Impact report rejected');
       await loadReports();
     } catch (err) {
@@ -91,7 +81,7 @@ const ImpactReport = () => {
             <span>Cross-Timetable Impact Report</span>
           </h2>
           <p className="text-slate-400 text-sm mt-1">
-            Minimal-disruption adjustments when a schedule update conflicts with other published timetables. Nothing applies until each affected HOD approves.
+            Minimal-disruption adjustments when a schedule update conflicts with other published timetables. Confirm as Admin to create Draft v+1 versions.
           </p>
         </div>
 
@@ -144,24 +134,24 @@ const ImpactReport = () => {
 
                 <div className="flex gap-2">
                   {isAdmin && rep.status === 'READY_TO_APPLY' && (
-                    <button
-                      type="button"
-                      onClick={() => handleApply(rep._id)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
-                    >
-                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                      <span>Apply & Create Draft v+1 Versions</span>
-                    </button>
-                  )}
-                  {rep.status === 'PENDING_HOD_APPROVALS' && (
-                    <button
-                      type="button"
-                      onClick={() => handleReject(rep._id)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-semibold"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Reject</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleApply(rep._id)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                      >
+                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                        <span>Apply & Create Draft v+1 Versions</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReject(rep._id)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-semibold"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reject</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -180,28 +170,6 @@ const ImpactReport = () => {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {aff.hodApproved ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300">
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            HOD Approved
-                          </span>
-                        ) : (
-                          <>
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300">
-                              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                              Awaiting HOD
-                            </span>
-                            {rep.status === 'PENDING_HOD_APPROVALS' && (
-                              <button
-                                type="button"
-                                onClick={() => handleApproveDept(rep._id, aff.departmentId)}
-                                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
-                              >
-                                Approve Department Impact
-                              </button>
-                            )}
-                          </>
-                        )}
                         {aff.createdDraftTimetableId && (
                           <Link
                             to={`/scheduler?id=${aff.createdDraftTimetableId}`}

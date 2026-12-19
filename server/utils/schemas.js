@@ -10,7 +10,7 @@ const registerSchema = {
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
     email: z.string().trim().email('Please provide a valid email').toLowerCase(),
     password: z.string().min(6, 'Password must be at least 6 characters').max(128),
-    role: z.enum(['ADMIN', 'HOD', 'FACULTY']).optional(),
+    role: z.enum(['ADMIN', 'FACULTY']).optional(),
     department: z.string().trim().max(100).optional(),
     facultyId: optionalObjectId,
   }),
@@ -381,18 +381,10 @@ const moveSessionSchema = {
   }),
 };
 
-const rejectTimetableSchema = {
-  params: z.object({ id: objectIdString }),
-  body: z.object({
-    reason: z.string().trim().min(1, 'Rejection reason required').max(1000),
-    expectedVersion: z.number().int().optional(),
-  }),
-};
-
 // --- Wizard Session Schemas ---
 const wizardSessionSaveSchema = {
   params: z.object({
-    type: z.enum(['WEEKLY', 'UPDATE', 'EXAM', 'weekly', 'update', 'exam']),
+    type: z.enum(['WEEKLY', 'UPDATE', 'weekly', 'update']),
   }),
   body: z.object({
     currentStep: z.number().int().min(1).max(20).optional(),
@@ -438,6 +430,5 @@ module.exports = {
   generateTimetableSchema,
   validateMoveSchema,
   moveSessionSchema,
-  rejectTimetableSchema,
   wizardSessionSaveSchema,
 };

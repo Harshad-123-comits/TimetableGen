@@ -13,8 +13,7 @@ const TimetableAuditLog = require('../models/TimetableAuditLog');
 
 let mongoServer;
 let adminToken;
-let eceHodToken;
-let cseHodToken;
+let facultyToken;
 let cseDept;
 let eceDept;
 let sem;
@@ -79,21 +78,15 @@ beforeEach(async () => {
   });
   adminToken = adminReg.body.token;
 
-  const cseHod = await request(app)
+  const facUser = await request(app)
     .post('/api/auth/register')
     .set('Authorization', `Bearer ${adminToken}`)
-    .send({ name: 'CSE HOD', email: 'csehod@test.edu', password: 'Password123!', role: 'HOD', department: 'CSE' });
-  cseHodToken = cseHod.body.token;
-
-  const eceHod = await request(app)
-    .post('/api/auth/register')
-    .set('Authorization', `Bearer ${adminToken}`)
-    .send({ name: 'ECE HOD', email: 'ecehod@test.edu', password: 'Password123!', role: 'HOD', department: 'ECE' });
-  eceHodToken = eceHod.body.token;
+    .send({ name: 'Faculty User', email: 'fac@test.edu', password: 'Password123!', role: 'FACULTY', department: 'CSE' });
+  facultyToken = facUser.body.token;
 });
 
-describe('Phase F: Impact Report, HOD Approval Gate, Cascade Guard & Rollback', () => {
-  it('computes minimal-disruption impact report, requires affected HOD approval, creates draft v+1, and rejects depth > 1 cascades', async () => {
+describe('Phase F: Impact Report, Admin Apply, Cascade Guard & Rollback', () => {
+  it('computes minimal-disruption impact report, applies as ADMIN to create draft v+1, and rejects depth > 1 cascades', async () => {
     const eceSub = await SessionGenerationService.generateSessionsForSubject({
       name: 'Signals',
       code: 'EC301',
@@ -163,32 +156,16 @@ describe('Phase F: Impact Report, HOD Approval Gate, Cascade Guard & Rollback', 
 
     expect(impactRes.statusCode).toBe(200);
     expect(impactRes.body.hasImpact).toBe(true);
-    expect(impactRes.body.status).toBe('PENDING_HOD_APPROVALS');
+    expect(impactRes.body.status).toBe('READY_TO_APPLY');
     expect(impactRes.body.affectedTimetables).toHaveLength(1);
     expect(impactRes.body.affectedTimetables[0].movedSessions).toHaveLength(1);
     const reportId = impactRes.body._id;
 
-    // Cannot apply before ECE HOD approves
-    const earlyApply = await request(app)
+    // Faculty cannot apply impact reports
+    const facApply = await request(app)
       .post(`/api/scheduler/impact/${reportId}/apply`)
-      .set('Authorization', `Bearer ${adminToken}`);
-    expect(earlyApply.statusCode).toBe(400);
-    expect(earlyApply.body.error.code).toBe('PENDING_HOD_APPROVALS');
-
-    // CSE HOD cannot approve ECE's affected timetable
-    const wrongHodApprove = await request(app)
-      .post(`/api/scheduler/impact/${reportId}/approve`)
-      .set('Authorization', `Bearer ${cseHodToken}`)
-      .send({});
-    expect(wrongHodApprove.statusCode).toBe(403);
-
-    // ECE HOD approves
-    const eceApprove = await request(app)
-      .post(`/api/scheduler/impact/${reportId}/approve`)
-      .set('Authorization', `Bearer ${eceHodToken}`)
-      .send({});
-    expect(eceApprove.statusCode).toBe(200);
-    expect(eceApprove.body.status).toBe('READY_TO_APPLY');
+      .set('Authorization', `Bearer ${facultyToken}`);
+    expect(facApply.statusCode).toBe(403);
 
     // Admin applies -> creates DRAFT v2 for ECE without mutating v1 PUBLISHED
     const applyRes = await request(app)
@@ -230,11 +207,11 @@ describe('Phase F: Impact Report, HOD Approval Gate, Cascade Guard & Rollback', 
       entries: [],
     });
 
-    // HOD cannot rollback
-    const hodRollback = await request(app)
+    // Faculty cannot rollback
+    const facRollback = await request(app)
       .post(`/api/scheduler/timetables/${publishedV2._id}/rollback`)
-      .set('Authorization', `Bearer ${cseHodToken}`);
-    expect(hodRollback.statusCode).toBe(403);
+      .set('Authorization', `Bearer ${facultyToken}`);
+    expect(facRollback.statusCode).toBe(403);
 
     // Admin rolls back -> creates v3 PUBLISHED from v1 ARCHIVED and archives v2
     const adminRollback = await request(app)

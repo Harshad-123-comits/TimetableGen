@@ -67,7 +67,7 @@ const UserManagement = () => {
         </div>
         <div>
           <h2 className="text-2xl font-bold text-white">User Management</h2>
-          <p className="text-slate-400 text-sm">Create and manage ADMIN, HOD, and FACULTY accounts.</p>
+          <p className="text-slate-400 text-sm">Create and manage ADMIN and FACULTY accounts.</p>
         </div>
       </div>
 
@@ -114,7 +114,6 @@ const UserManagement = () => {
             className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
           >
             <option value="FACULTY">FACULTY</option>
-            <option value="HOD">HOD</option>
             <option value="ADMIN">ADMIN</option>
           </select>
         </div>

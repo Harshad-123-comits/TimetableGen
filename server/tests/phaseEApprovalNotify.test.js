@@ -12,8 +12,6 @@ const Timetable = require('../models/Timetable');
 
 let mongoServer;
 let adminToken;
-let cseHodToken;
-let eceHodToken;
 let facToken;
 let cseDept;
 let sem;
@@ -77,18 +75,6 @@ beforeEach(async () => {
   });
   adminToken = adminReg.body.token;
 
-  const cseHodRes = await request(app)
-    .post('/api/auth/register')
-    .set('Authorization', `Bearer ${adminToken}`)
-    .send({ name: 'CSE HOD', email: 'csehod@test.edu', password: 'Password123!', role: 'HOD', department: 'CSE' });
-  cseHodToken = cseHodRes.body.token;
-
-  const eceHodRes = await request(app)
-    .post('/api/auth/register')
-    .set('Authorization', `Bearer ${adminToken}`)
-    .send({ name: 'ECE HOD', email: 'ecehod@test.edu', password: 'Password123!', role: 'HOD', department: 'ECE' });
-  eceHodToken = eceHodRes.body.token;
-
   const facRes = await request(app)
     .post('/api/auth/register')
     .set('Authorization', `Bearer ${adminToken}`)
@@ -103,8 +89,8 @@ beforeEach(async () => {
   facToken = facRes.body.token;
 });
 
-describe('Phase E: HOD Department Scoping, Review Diff, Notifications & Faculty My Timetable', () => {
-  it('enforces HOD department scoping, creates notifications on lifecycle transitions, and serves faculty my-timetable', async () => {
+describe('Phase E: Simplified Validation, Publish Notifications & Faculty My Timetable', () => {
+  it('validates & publishes directly as ADMIN, notifies affected faculty, and serves faculty my-timetable', async () => {
     const { subject, sessions } = await SessionGenerationService.generateSessionsForSubject({
       name: 'OS',
       code: 'CS501',
@@ -135,70 +121,27 @@ describe('Phase E: HOD Department Scoping, Review Diff, Notifications & Faculty 
       ],
     });
 
-    // Request approval -> notifies CSE HOD
-    const reqApp = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/request-approval`)
-      .set('Authorization', `Bearer ${adminToken}`)
+    // Faculty cannot publish
+    const facPublishForbidden = await request(app)
+      .post(`/api/scheduler/timetables/${draft._id}/publish`)
+      .set('Authorization', `Bearer ${facToken}`)
       .send({ expectedVersion: 1 });
-    expect(reqApp.statusCode).toBe(200);
+    expect(facPublishForbidden.statusCode).toBe(403);
 
-    // Give fire-and-forget notification a tick
-    await new Promise((r) => setTimeout(r, 80));
-
-    const hodNotifs = await request(app)
-      .get('/api/notifications')
-      .set('Authorization', `Bearer ${cseHodToken}`);
-    expect(hodNotifs.statusCode).toBe(200);
-    expect(hodNotifs.body.unreadCount).toBeGreaterThanOrEqual(1);
-    expect(hodNotifs.body.items[0].type).toBe('APPROVAL_REQUESTED');
-
-    // Review diff endpoint works
-    const diffRes = await request(app)
-      .get(`/api/scheduler/timetables/${draft._id}/review-diff`)
-      .set('Authorization', `Bearer ${cseHodToken}`);
-    expect(diffRes.statusCode).toBe(200);
-    expect(diffRes.body.diff).toHaveLength(1);
-    expect(diffRes.body.diff[0].changeType).toBe('ADDED');
-
-    // ECE HOD cannot approve or reject CSE timetable
-    const forbiddenApprove = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/approve`)
-      .set('Authorization', `Bearer ${eceHodToken}`)
-      .send({ expectedVersion: reqApp.body.version });
-    expect(forbiddenApprove.statusCode).toBe(403);
-    expect(forbiddenApprove.body.error.code).toBe('HOD_DEPARTMENT_MISMATCH');
-
-    const forbiddenReject = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/reject`)
-      .set('Authorization', `Bearer ${eceHodToken}`)
-      .send({ reason: 'Wrong dept', expectedVersion: reqApp.body.version });
-    expect(forbiddenReject.statusCode).toBe(403);
-
-    // CSE HOD rejects with reason -> admin notified -> admin resubmits -> CSE HOD approves -> Admin publishes
-    const rejected = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/reject`)
-      .set('Authorization', `Bearer ${cseHodToken}`)
-      .send({ reason: 'Move OS to morning', expectedVersion: reqApp.body.version });
-    expect(rejected.statusCode).toBe(200);
-    expect(rejected.body.status).toBe('REJECTED');
-    expect(rejected.body.rejectionReason).toBe('Move OS to morning');
-
-    const resubmit = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/request-approval`)
+    // Final validation transitions DRAFT -> VALIDATED
+    const validated = await request(app)
+      .post(`/api/scheduler/timetables/${draft._id}/validate`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ expectedVersion: rejected.body.version });
-    expect(resubmit.statusCode).toBe(200);
+      .send({ expectedVersion: draft.version });
+    expect(validated.statusCode).toBe(200);
+    expect(validated.body.isValid).toBe(true);
+    expect(validated.body.timetable.status).toBe('VALIDATED');
 
-    const approved = await request(app)
-      .post(`/api/scheduler/timetables/${draft._id}/approve`)
-      .set('Authorization', `Bearer ${cseHodToken}`)
-      .send({ expectedVersion: resubmit.body.version });
-    expect(approved.statusCode).toBe(200);
-
+    // Admin publishes directly with expectedVersion
     const published = await request(app)
       .post(`/api/scheduler/timetables/${draft._id}/publish`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ expectedVersion: approved.body.version });
+      .send({ expectedVersion: validated.body.timetable.version });
     expect(published.statusCode).toBe(200);
     expect(published.body.status).toBe('PUBLISHED');
 

@@ -12,7 +12,6 @@ const Timetable = require('../models/Timetable');
 
 let mongoServer;
 let adminToken;
-let cseHodToken;
 let cseDept;
 let eceDept;
 let sem;
@@ -80,12 +79,6 @@ beforeEach(async () => {
     password: 'Password123!',
   });
   adminToken = adminReg.body.token;
-
-  const cseHod = await request(app)
-    .post('/api/auth/register')
-    .set('Authorization', `Bearer ${adminToken}`)
-    .send({ name: 'CSE HOD', email: 'csehod@test.edu', password: 'Password123!', role: 'HOD', department: 'CSE' });
-  cseHodToken = cseHod.body.token;
 });
 
 describe('Phase G: Update Existing Timetable Flow', () => {
@@ -236,22 +229,10 @@ describe('Phase G: Update Existing Timetable Flow', () => {
       .send({});
     expect(reValidRes.body.isValid).toBe(true);
 
-    const reqApp = await request(app)
-      .post(`/api/scheduler/timetables/${draftV2._id}/request-approval`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ expectedVersion: reValidRes.body.timetable.version });
-    expect(reqApp.statusCode).toBe(200);
-
-    const approve = await request(app)
-      .post(`/api/scheduler/timetables/${draftV2._id}/approve`)
-      .set('Authorization', `Bearer ${cseHodToken}`)
-      .send({ expectedVersion: reqApp.body.version });
-    expect(approve.statusCode).toBe(200);
-
     const publish = await request(app)
       .post(`/api/scheduler/timetables/${draftV2._id}/publish`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ expectedVersion: approve.body.version });
+      .send({ expectedVersion: reValidRes.body.timetable.version });
     expect(publish.statusCode).toBe(200);
     expect(publish.body.status).toBe('PUBLISHED');
 

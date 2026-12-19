@@ -81,7 +81,7 @@ const Notifications = () => {
       ) : items.length === 0 ? (
         <EmptyState
           title="No notifications yet"
-          description="You will be notified here when timetables are submitted, approved, rejected, or published."
+          description="You will be notified here when timetables are published or impact reports require action."
         />
       ) : (
         <ul className="space-y-3">

@@ -16,7 +16,6 @@ import {
   XCircle,
   RefreshCw,
 } from 'lucide-react';
-import { useAuth } from '../context/useAuth';
 import { setupApi } from '../services/entityApi';
 import { LoadingState, ErrorState } from '../components/common/PageState';
 
@@ -57,8 +56,6 @@ const EXTRA_LINKS = [
 ];
 
 const MasterDataHub = () => {
-  const { role } = useAuth();
-  const isReadOnly = role === 'HOD';
   const [statusData, setStatusData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -90,17 +87,10 @@ const MasterDataHub = () => {
         <div>
           <h2 className="text-3xl font-bold text-white">Master Data Setup</h2>
           <p className="text-slate-400 text-sm mt-1">
-            {isReadOnly
-              ? 'Read-only view of institution setup, rooms, subjects, and faculty.'
-              : 'Set up your institution once; Weekly, Update, and Exam wizards reuse this data.'}
+            Set up your institution once; Weekly and Update wizards reuse this data.
           </p>
         </div>
         <div className="flex items-center gap-3">
-          {isReadOnly && (
-            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-              Read-Only (HOD)
-            </span>
-          )}
           <button
             type="button"
             onClick={loadStatus}
@@ -216,7 +206,7 @@ const MasterDataHub = () => {
                       to={item.link}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
                     >
-                      <span>{isReadOnly ? 'View' : 'Configure'}</span>
+                      <span>Configure</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </Link>
                   </div>

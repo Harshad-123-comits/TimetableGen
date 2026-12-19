@@ -6,7 +6,7 @@ const { validate } = require('../middleware/validateMiddleware');
 const { configUpdateSchema } = require('../utils/schemas');
 
 router.get('/', protect, getCollegeConfig);
-router.put('/', protect, authorize('ADMIN', 'HOD'), validate(configUpdateSchema), updateCollegeConfig);
-router.post('/initialize', protect, authorize('ADMIN', 'HOD'), validate(configUpdateSchema), updateCollegeConfig);
+router.put('/', protect, authorize('ADMIN'), validate(configUpdateSchema), updateCollegeConfig);
+router.post('/initialize', protect, authorize('ADMIN'), validate(configUpdateSchema), updateCollegeConfig);
 
 module.exports = router;

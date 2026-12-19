@@ -94,7 +94,7 @@ router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
   }
 });
 
-router.get('/timetable/:id/analytics', protect, authorize('ADMIN', 'HOD'), loadTimetable, async (req, res) => {
+router.get('/timetable/:id/analytics', protect, authorize('ADMIN'), loadTimetable, async (req, res) => {
   try {
     const schedulerInput = await buildSchedulerInput(req.timetable.academicContext, {
       configurationSnapshot: req.timetable.configurationSnapshot,

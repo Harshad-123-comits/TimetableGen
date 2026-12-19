@@ -10,6 +10,9 @@ const TimetableAuditLog = require('../models/TimetableAuditLog');
 jest.mock('../services/schedulerService', () => ({
   buildSchedulerInput: jest.fn()
 }));
+jest.mock('../services/solverRunner', () => ({
+  runSolverChildProcess: jest.fn().mockResolvedValue({ status: 'OPTIMAL', timetable: [] })
+}));
 jest.mock('../middleware/authMiddleware', () => ({
   protect: (req, res, next) => {
     req.user = { _id: '507f1f77bcf86cd799439011', role: 'ADMIN' };
@@ -73,47 +76,28 @@ describe('Timetable Lifecycle and Auditing Tests', () => {
     return await tt.save();
   };
 
-  it('DRAFT -> VALIDATED transitions (requires explicit validation, skipped for simplicity as the prompt relies on VALIDATED internally or implicitly. wait, our prompt actually allowed DRAFT -> APPROVAL_REQUESTED if validated, let\'s check).', async () => {
-    // Actually the prompt said POST request-approval allows DRAFT or VALIDATED.
-  });
-
-  it('should transition DRAFT -> APPROVAL_REQUESTED and create audit', async () => {
+  it('should validate DRAFT -> VALIDATED and create audit', async () => {
     const tt = await createTestTimetable('DRAFT');
-    const res = await request(app).post(`/api/scheduler/timetables/${tt._id}/request-approval`);
-    console.log(res.body);
+    const res = await request(app)
+      .post(`/api/scheduler/timetables/${tt._id}/validate`)
+      .send({ expectedVersion: tt.version });
     expect(res.statusCode).toBe(200);
-    expect(res.body.status).toBe('APPROVAL_REQUESTED');
+    expect(res.body.isValid).toBe(true);
+    expect(res.body.timetable.status).toBe('VALIDATED');
 
     const logs = await TimetableAuditLog.find({ timetableId: tt._id });
     expect(logs.length).toBe(1);
-    expect(logs[0].action).toBe('REQUEST_APPROVAL');
+    expect(logs[0].action).toBe('VALIDATED');
   });
 
-  it('should transition APPROVAL_REQUESTED -> APPROVED', async () => {
-    const tt = await createTestTimetable('APPROVAL_REQUESTED');
-    const res = await request(app).post(`/api/scheduler/timetables/${tt._id}/approve`);
-    
-    expect(res.statusCode).toBe(200);
-    expect(res.body.status).toBe('APPROVED');
-  });
-
-  it('should transition APPROVAL_REQUESTED -> REJECTED with reason', async () => {
-    const tt = await createTestTimetable('APPROVAL_REQUESTED');
-    const res = await request(app)
-      .post(`/api/scheduler/timetables/${tt._id}/reject`)
-      .send({ reason: 'Needs fix' });
-      
-    expect(res.statusCode).toBe(200);
-    expect(res.body.status).toBe('REJECTED');
-    expect(res.body.rejectionReason).toBe('Needs fix');
-  });
-
-  it('should transition APPROVED -> PUBLISHED and archive previous', async () => {
+  it('should transition VALIDATED -> PUBLISHED and archive previous', async () => {
     const oldPublished = await createTestTimetable('PUBLISHED');
-    const tt = await createTestTimetable('APPROVED');
+    const tt = await createTestTimetable('VALIDATED');
 
-    const res = await request(app).post(`/api/scheduler/timetables/${tt._id}/publish`);
-    
+    const res = await request(app)
+      .post(`/api/scheduler/timetables/${tt._id}/publish`)
+      .send({ expectedVersion: tt.version });
+
     expect(res.statusCode).toBe(200);
     expect(res.body.status).toBe('PUBLISHED');
 
@@ -124,11 +108,16 @@ describe('Timetable Lifecycle and Auditing Tests', () => {
     expect(logs.length).toBe(1);
   });
 
-  it('should prevent invalid transitions', async () => {
-    const tt = await createTestTimetable('DRAFT');
-    const res = await request(app).post(`/api/scheduler/timetables/${tt._id}/publish`);
-    
-    expect(res.statusCode).toBe(400); // Invalid transition
+  it('should require expectedVersion and prevent invalid publish transitions', async () => {
+    const draft = await createTestTimetable('DRAFT');
+    const missingVer = await request(app).post(`/api/scheduler/timetables/${draft._id}/publish`).send({});
+    expect(missingVer.statusCode).toBe(400);
+
+    const archived = await createTestTimetable('ARCHIVED');
+    const res = await request(app)
+      .post(`/api/scheduler/timetables/${archived._id}/publish`)
+      .send({ expectedVersion: archived.version });
+    expect(res.statusCode).toBe(400);
   });
 
   it('should create draft from PUBLISHED', async () => {

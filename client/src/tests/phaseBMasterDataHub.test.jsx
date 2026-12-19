@@ -67,7 +67,7 @@ describe('Phase B: MasterDataHub Checklist & Completeness Status', () => {
     expect(screen.getByRole('link', { name: /Fix/i })).toHaveAttribute('href', '/subjects');
   });
 
-  it('shows Read-Only badge for HOD on MasterDataHub', async () => {
+  it('allows ADMIN to view setup checklist without Read-Only notice', async () => {
     server.use(
       http.get('/api/setup/status', () =>
         HttpResponse.json({
@@ -81,7 +81,7 @@ describe('Phase B: MasterDataHub Checklist & Completeness Status', () => {
     );
 
     render(
-      <AuthContext.Provider value={{ role: 'HOD', user: { name: 'HOD' }, isAuthenticated: true }}>
+      <AuthContext.Provider value={{ role: 'ADMIN', user: { name: 'Admin' }, isAuthenticated: true }}>
         <MemoryRouter>
           <MasterDataHub />
         </MemoryRouter>
@@ -89,7 +89,8 @@ describe('Phase B: MasterDataHub Checklist & Completeness Status', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Read-Only (HOD)')).toBeInTheDocument();
+      expect(screen.getByText('100%')).toBeInTheDocument();
     });
+    expect(screen.queryByText(/Read-Only/i)).not.toBeInTheDocument();
   });
 });

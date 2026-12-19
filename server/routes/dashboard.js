@@ -8,7 +8,6 @@ const Resource = require('../models/Resource');
 const Constraint = require('../models/Constraint');
 const Timetable = require('../models/Timetable');
 const WizardSession = require('../models/WizardSession');
-const { resolveUserDepartmentIds } = require('../utils/departmentScope');
 
 const TIMETABLE_POPULATE = [
   { path: 'academicContext.semesterId', select: 'name' },
@@ -20,7 +19,6 @@ router.get('/summary', protect, async (req, res, next) => {
   try {
     const role = req.user?.role;
     const isFaculty = role === 'FACULTY';
-    const isHod = role === 'HOD';
 
     const timetableFilter = isFaculty
       ? {
@@ -29,21 +27,10 @@ router.get('/summary', protect, async (req, res, next) => {
         }
       : {};
 
-    let approvalFilter = { status: 'APPROVAL_REQUESTED' };
-    if (isHod && req.user.department) {
-      const deptIds = await resolveUserDepartmentIds(req.user.department);
-      approvalFilter = {
-        status: 'APPROVAL_REQUESTED',
-        'academicContext.departmentId': { $in: deptIds },
-      };
-    }
-
-    const draftStatuses = ['DRAFT', 'OPTIMAL', 'FEASIBLE', 'VALIDATED', 'REJECTED'];
+    const draftStatuses = ['DRAFT', 'OPTIMAL', 'FEASIBLE', 'VALIDATED'];
     const myDraftFilter = isFaculty
       ? { _id: null }
-      : role === 'ADMIN'
-        ? { status: { $in: draftStatuses } }
-        : { status: { $in: draftStatuses }, createdBy: req.user._id };
+      : { status: { $in: draftStatuses } };
 
     const [
       departments,
@@ -56,7 +43,6 @@ router.get('/summary', protect, async (req, res, next) => {
       totalTimetables,
       publishedTimetables,
       latestTimetables,
-      pendingApprovals,
       myDrafts,
       latestPublished,
       activeWizardSessions,
@@ -76,18 +62,10 @@ router.get('/summary', protect, async (req, res, next) => {
         .select('status version academicContext qualityScore createdAt updatedAt')
         .populate(TIMETABLE_POPULATE)
         .lean(),
-      isFaculty
-        ? Promise.resolve([])
-        : Timetable.find(approvalFilter)
-            .sort({ approvalRequestedAt: -1, updatedAt: -1 })
-            .limit(10)
-            .select('status version academicContext approvalRequestedAt createdBy updatedAt')
-            .populate(TIMETABLE_POPULATE)
-            .lean(),
       Timetable.find(myDraftFilter)
         .sort({ updatedAt: -1 })
         .limit(5)
-        .select('status version academicContext rejectionReason updatedAt')
+        .select('status version academicContext updatedAt')
         .populate(TIMETABLE_POPULATE)
         .lean(),
       Timetable.find({ ...timetableFilter, status: 'PUBLISHED' })
@@ -115,11 +93,9 @@ router.get('/summary', protect, async (req, res, next) => {
         constraints,
         timetables: totalTimetables,
         publishedTimetables,
-        pendingApprovals: pendingApprovals.length,
         myDrafts: myDrafts.length,
       },
       latestTimetables,
-      pendingApprovals,
       myDrafts,
       latestPublished,
       activeWizardSessions,

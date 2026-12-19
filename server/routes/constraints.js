@@ -15,15 +15,15 @@ const {
 router.get('/registry', protect, constraintController.getRegistry);
 
 // AI
-router.post('/ai/parse', protect, expensiveLimiter, authorize('ADMIN', 'HOD'), validate(aiParseSchema), constraintController.parseAIConstraint);
-router.post('/analyze-conflicts', protect, authorize('ADMIN', 'HOD'), constraintController.analyzeConflicts);
-router.post('/preview-impact', protect, authorize('ADMIN', 'HOD'), constraintController.previewConstraintImpact);
+router.post('/ai/parse', protect, expensiveLimiter, authorize('ADMIN'), validate(aiParseSchema), constraintController.parseAIConstraint);
+router.post('/analyze-conflicts', protect, authorize('ADMIN'), constraintController.analyzeConflicts);
+router.post('/preview-impact', protect, authorize('ADMIN'), constraintController.previewConstraintImpact);
 
 // CRUD
-router.get('/', protect, authorize('ADMIN', 'HOD'), constraintController.getAllConstraints);
-router.post('/', protect, authorize('ADMIN', 'HOD'), validate(constraintCreateSchema), constraintController.createConstraint);
-router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(constraintUpdateSchema), constraintController.updateConstraint);
-router.delete('/:id', protect, authorize('ADMIN', 'HOD'), constraintController.deleteConstraint);
-router.patch('/:id/status', protect, authorize('ADMIN', 'HOD'), validate(constraintStatusSchema), constraintController.updateStatus);
+router.get('/', protect, authorize('ADMIN'), constraintController.getAllConstraints);
+router.post('/', protect, authorize('ADMIN'), validate(constraintCreateSchema), constraintController.createConstraint);
+router.put('/:id', protect, authorize('ADMIN'), validate(constraintUpdateSchema), constraintController.updateConstraint);
+router.delete('/:id', protect, authorize('ADMIN'), constraintController.deleteConstraint);
+router.patch('/:id/status', protect, authorize('ADMIN'), validate(constraintStatusSchema), constraintController.updateStatus);
 
 module.exports = router;

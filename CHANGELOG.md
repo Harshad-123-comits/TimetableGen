@@ -2,6 +2,12 @@
 
 All notable bugs fixed and features implemented across the project.
 
+## Phase 2 — Simplify Workflow (ADMIN + FACULTY only, Remove HOD & Exam Module)
+- **Removed Exam Module**: Deleted `server/routes/exam.js`, `server/services/examService.js`, `server/models/ExamConfig.js`/`ExamSession.js`/`ExamTimetable.js`, `scheduler/exam_solver.py` + `scheduler/tests/test_exam_solver.py`, `client/src/pages/ExamWizard.jsx`, `client/src/services/examApi.js`, and all exam fields/routes/UI cards.
+- **Removed HOD Role & Approvals Queue**: Simplified `User.role` to `['ADMIN', 'FACULTY']`, removed `client/src/pages/Approvals.jsx`, `request-approval`/`approve`/`reject`/`review-diff` endpoints, and HOD department-scoping branches across routes, services, and UI. Lifecycle is now `DRAFT`/`GENERATED` -> `VALIDATED` (Final Validation) -> `PUBLISHED` -> `ARCHIVED` (plus `EXTERNAL_FIXED`), with `expectedVersion` required on `POST /publish`.
+- **Database Migration (`server/scripts/migrateSimplify.js`)**: Added idempotent `npm run migrate:simplify` to convert legacy `HOD` users to `ADMIN`, `APPROVAL_REQUESTED`/`APPROVED`/`REJECTED` timetables to `DRAFT` (preserving rejection reasons in `TimetableAuditLog`), `PENDING_HOD_APPROVALS` impact reports to `READY_TO_APPLY`, and remove `EXAM` wizard sessions.
+- **Pre-Phase 2 Additions (`47051b2`, tag `pre-simplify`)**: Added `GEMINI_IMPORT_FALLBACK_MODEL` with exponential backoff on `503`/`429`, read-only `npm run revalidate:all`, pinned Node `>=20.11.0`, verified real `mongod` + solver E2E and `4x30` benchmark, aligned client `COLLEGE_TIMEZONE` leave date formatting, and removed unused `recharts`.
+
 ## Phase I — Quality, Demo Seed, E2E Acceptance & Docs
 - **`server/scripts/seedDemo.js`**: Added second department (`ECE`), ECE HOD account (`ecehod@timetablegen.local`), division/subject study years (`2nd Year` / `3rd Year`), an `EXTERNAL_FIXED` ECE timetable, and a `PUBLISHED` 2nd-year CSE timetable so all Weekly, Update, Impact, Rollback, Import, and Exam flows work immediately after seeding.
 - **`server/tests/e2eAcceptance.test.js`**: Expanded acceptance suite to verify all four journeys against real Express + MongoDB + Python CP-SAT solvers (Weekly w/ precheck block/fix, lock & re-solve unlocked, HOD rejection & approval, notifications, exports; Update existing w/ draft v+1, validate, impact report, affected HOD approval & rollback; Exam setup, precheck, solve, publish & exports; FACULTY/cross-dept HOD `403` enforcement).

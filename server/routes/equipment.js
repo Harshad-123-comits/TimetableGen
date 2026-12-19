@@ -6,9 +6,9 @@ const { validate } = require('../middleware/validateMiddleware');
 const { equipmentCreateSchema, equipmentUpdateSchema } = require('../utils/schemas');
 
 router.get('/', protect, equipmentController.getAllEquipment);
-router.post('/', protect, authorize('ADMIN', 'HOD'), validate(equipmentCreateSchema), equipmentController.createEquipment);
+router.post('/', protect, authorize('ADMIN'), validate(equipmentCreateSchema), equipmentController.createEquipment);
 router.get('/:id', protect, equipmentController.getEquipmentById);
-router.put('/:id', protect, authorize('ADMIN', 'HOD'), validate(equipmentUpdateSchema), equipmentController.updateEquipment);
-router.delete('/:id', protect, authorize('ADMIN', 'HOD'), equipmentController.deleteEquipment);
+router.put('/:id', protect, authorize('ADMIN'), validate(equipmentUpdateSchema), equipmentController.updateEquipment);
+router.delete('/:id', protect, authorize('ADMIN'), equipmentController.deleteEquipment);
 
 module.exports = router;
