@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const app = require('../index');
+const { getJwtSecret } = require('../config/env');
 const User = require('../models/User');
 const RefreshToken = require('../models/RefreshToken');
 const Timetable = require('../models/Timetable');
@@ -295,6 +296,8 @@ describe('Phase 3: Critical Security & Stability (TDD Suite)', () => {
         lean: () => Promise.reject(new Error('SECRET_MONGO_INTERNAL_STACK')),
       });
       const origEnv = process.env.NODE_ENV;
+      const origSecret = process.env.JWT_SECRET;
+      process.env.JWT_SECRET = getJwtSecret();
       process.env.NODE_ENV = 'production';
       try {
         const res = await request(app)
@@ -305,6 +308,8 @@ describe('Phase 3: Critical Security & Stability (TDD Suite)', () => {
         expect(JSON.stringify(res.body)).not.toContain('SECRET_MONGO_INTERNAL_STACK');
       } finally {
         process.env.NODE_ENV = origEnv;
+        if (origSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = origSecret;
         spy.mockRestore();
       }
     });
