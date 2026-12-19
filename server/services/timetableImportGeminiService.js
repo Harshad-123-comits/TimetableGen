@@ -4,6 +4,7 @@ const { AppError } = require('../middleware/errorMiddleware');
 const {
   isGeminiConfigured,
   getImportModel,
+  getImportFallbackModel,
   recordGeminiSuccess,
   classifyGeminiError,
 } = require('./geminiConfig');
@@ -36,6 +37,23 @@ const ImportProposalSchema = z.object({
 
 const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 30000);
 const GEMINI_MAX_RETRIES = Number(process.env.GEMINI_MAX_RETRIES || 2);
+const GEMINI_RETRY_BASE_MS = Number(process.env.GEMINI_RETRY_BASE_MS || 400);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const isTransientOverloadOrRateLimit = (err) => {
+  const status = Number(err?.status || err?.statusCode || err?.response?.status || 0);
+  const lower = String(err?.message || '').toLowerCase();
+  return (
+    status === 503 ||
+    status === 429 ||
+    /\b(503|429)\b/.test(lower) ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('rate limit')
+  );
+};
 
 const withTimeout = async (promise, ms) => {
   let timer;
@@ -54,9 +72,11 @@ const withTimeout = async (promise, ms) => {
 async function generateImportProposal(ocrResult, options = {}) {
   const configured = isGeminiConfigured();
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!options.aiClient && !configured) {
+  if (!options.aiClient && (!configured || process.env.NODE_ENV === 'test' || process.env.CI === 'true')) {
     throw new AppError(
-      'GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in your environment to enable AI timetable extraction.',
+      configured
+        ? 'Live Gemini API calls are disabled in test/CI environments unless an aiClient stub is supplied.'
+        : 'GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in your environment to enable AI timetable extraction.',
       503,
       'IMPORT_SERVICE_UNAVAILABLE'
     );
@@ -65,7 +85,9 @@ async function generateImportProposal(ocrResult, options = {}) {
   const ai = options.aiClient || new GoogleGenAI({ apiKey });
   const timeoutMs = options.timeoutMs || GEMINI_TIMEOUT_MS;
   const maxRetries = options.maxRetries ?? GEMINI_MAX_RETRIES;
+  const retryBaseMs = options.retryBaseMs ?? GEMINI_RETRY_BASE_MS;
   const modelName = getImportModel();
+  const fallbackModel = getImportFallbackModel();
 
   const schema = {
     type: 'OBJECT',
@@ -103,28 +125,54 @@ async function generateImportProposal(ocrResult, options = {}) {
   ${JSON.stringify(ocrResult, null, 2)}
   `;
 
-  let lastError;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      const response = await withTimeout(
-        ai.models.generateContent({
-          model: modelName,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: schema,
-          },
-        }),
-        timeoutMs
-      );
+  const tryWithModel = async (targetModel, retriesCount) => {
+    let err;
+    for (let attempt = 0; attempt <= retriesCount; attempt++) {
+      try {
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model: targetModel,
+            contents: prompt,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: schema,
+            },
+          }),
+          timeoutMs
+        );
 
-      const rawText = typeof response.text === 'function' ? response.text() : response.text;
-      const parsedJson = JSON.parse(rawText);
-      const validated = ImportProposalSchema.parse(parsedJson);
-      recordGeminiSuccess('import_parse', modelName);
-      return validated;
-    } catch (error) {
-      lastError = error;
+        const rawText = typeof response.text === 'function' ? response.text() : response.text;
+        const parsedJson = JSON.parse(rawText);
+        const validated = ImportProposalSchema.parse(parsedJson);
+        recordGeminiSuccess('import_parse', targetModel);
+        return validated;
+      } catch (error) {
+        err = error;
+        const diag = classifyGeminiError(error, 'GEMINI_IMPORT_MODEL');
+        // Never retry invalid API key or unknown model
+        if (diag.code === 'GEMINI_INVALID_KEY' || diag.code === 'GEMINI_MODEL_NOT_FOUND') {
+          break;
+        }
+        if (attempt < retriesCount && isTransientOverloadOrRateLimit(error)) {
+          const delayMs = retryBaseMs * Math.pow(2, attempt);
+          if (delayMs > 0) await sleep(delayMs);
+        }
+      }
+    }
+    throw err;
+  };
+
+  let lastError;
+  try {
+    return await tryWithModel(modelName, maxRetries);
+  } catch (error) {
+    lastError = error;
+    if (fallbackModel && fallbackModel !== modelName && isTransientOverloadOrRateLimit(error)) {
+      try {
+        return await tryWithModel(fallbackModel, 0);
+      } catch (fbError) {
+        lastError = fbError;
+      }
     }
   }
 

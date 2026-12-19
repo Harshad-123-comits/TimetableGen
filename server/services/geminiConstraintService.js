@@ -23,14 +23,18 @@ class GeminiConstraintService {
   constructor() {
     this._lastApiKey = null;
     this._realClient = null;
+    this._defaultGenerateContent = (params) => this._getRealAiClient().models.generateContent(params);
     this.ai = {
       models: {
-        generateContent: (params) => this._getRealAiClient().models.generateContent(params),
+        generateContent: this._defaultGenerateContent,
       },
     };
   }
 
   _getRealAiClient() {
+    if (process.env.NODE_ENV === 'test' || process.env.CI === 'true') {
+      throw new Error('Live Gemini calls disabled in test/CI mode');
+    }
     const currentKey = String(process.env.GEMINI_API_KEY || '').trim();
     if (!currentKey || currentKey === 'your_gemini_api_key_here') {
       throw new Error('GEMINI_API_KEY is not configured');

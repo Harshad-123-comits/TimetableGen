@@ -118,11 +118,40 @@ describe('Phase 5: Import (OCR + Gemini Schema Validation + Multi-Period Draft)'
     });
 
     const err429Ai = { models: { generateContent: jest.fn().mockRejectedValue(Object.assign(new Error('Quota exceeded'), { status: 429 })) } };
-    await expect(generateImportProposal({ pages: [] }, { aiClient: err429Ai, maxRetries: 0 })).rejects.toMatchObject({
+    await expect(generateImportProposal({ pages: [] }, { aiClient: err429Ai, maxRetries: 0, retryBaseMs: 0 })).rejects.toMatchObject({
       code: 'GEMINI_QUOTA_EXCEEDED',
       statusCode: 429,
       message: expect.stringMatching(/GEMINI_API_KEY/),
     });
+
+    // Verify 503 overload retries primary then falls back to GEMINI_IMPORT_FALLBACK_MODEL
+    const validProposalPayload = JSON.stringify({
+      status: 'PROPOSAL',
+      days: ['Monday'],
+      periods: ['09:00'],
+      entries: [],
+      unresolvedEntities: [],
+      warnings: [],
+    });
+    const fbMock = jest
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('503 high demand'), { status: 503 }))
+      .mockRejectedValueOnce(Object.assign(new Error('503 high demand'), { status: 503 }))
+      .mockResolvedValueOnce({ text: validProposalPayload });
+    const prevFb = process.env.GEMINI_IMPORT_FALLBACK_MODEL;
+    process.env.GEMINI_IMPORT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+    try {
+      const fbRes = await generateImportProposal(
+        { pages: [{ text: 'TT' }] },
+        { aiClient: { models: { generateContent: fbMock } }, maxRetries: 1, retryBaseMs: 1 }
+      );
+      expect(fbRes.status).toBe('PROPOSAL');
+      expect(fbMock).toHaveBeenCalledTimes(3);
+      expect(fbMock.mock.calls[2][0].model).toBe('gemini-3.5-flash-lite');
+    } finally {
+      if (prevFb === undefined) delete process.env.GEMINI_IMPORT_FALLBACK_MODEL;
+      else process.env.GEMINI_IMPORT_FALLBACK_MODEL = prevFb;
+    }
 
     if (origKey !== undefined) process.env.GEMINI_API_KEY = origKey;
     else delete process.env.GEMINI_API_KEY;

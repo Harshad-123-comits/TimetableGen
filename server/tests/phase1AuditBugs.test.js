@@ -12,6 +12,7 @@ const Timetable = require('../models/Timetable');
 const SessionGenerationService = require('../services/sessionService');
 const { buildSchedulerInput } = require('../services/schedulerService');
 const { runPrecheck } = require('../services/precheckService');
+const { revalidateAllTimetables } = require('../scripts/revalidateAll');
 const entityResolutionService = require('../services/entityResolutionService');
 const ImportSession = require('../models/ImportSession');
 const User = require('../models/User');
@@ -364,5 +365,65 @@ describe('Phase 1 Logic Audit Tests', () => {
     expect(multiRes.statusCode).toBe(200);
     expect(multiRes.body.entries).toHaveLength(2);
     expect(String(multiRes.body.entries[0].sessionId)).not.toBe(String(multiRes.body.entries[1].sessionId));
+  });
+
+  it('revalidate:all script checks existing timetables read-only and reports failures with reasons', async () => {
+    await CollegeConfig.create({
+      name: 'Reval College',
+      workingDays: ['Monday', 'Saturday'],
+      collegeStartTime: '09:00',
+      collegeEndTime: '11:00',
+      periods: [
+        { id: 'P1', name: 'P1', startTime: '09:00', endTime: '10:00', durationMinutes: 60 },
+        { id: 'P2', name: 'P2', startTime: '10:00', endTime: '11:00', durationMinutes: 60 },
+      ],
+      breaks: [],
+      daySchedules: [{ day: 'Saturday', enabledPeriodIds: ['P1'] }],
+    });
+    const yr = await AcademicYear.create({ name: '2026-27' });
+    const sem = await Semester.create({ name: 'Sem 1', academicYearId: yr._id });
+    const dept = await Department.create({ name: 'CSE', code: 'CSE' });
+    const div = await Division.create({ name: 'Div A', departmentId: dept._id, semesterId: sem._id });
+    const fac = await Faculty.create({ name: 'Dr. Reval', employeeId: 'ER1', departmentId: dept._id });
+    const rt = await ResourceType.create({ name: 'Room' });
+    const resRoom = await Resource.create({ name: 'R1', code: 'R1', resourceTypeId: rt._id, resourceCategory: 'ROOM', capacity: 60 });
+    const { subject, sessions } = await SessionGenerationService.generateSessionsForSubject({
+      name: 'Algo',
+      code: 'CS101',
+      departmentId: dept._id,
+      semesterId: sem._id,
+      divisionId: div._id,
+      type: 'THEORY',
+      requiredPeriodsPerWeek: 1,
+      periodsPerSession: 1,
+      eligibleFacultyIds: [fac._id],
+      requiredResourceTypeId: rt._id,
+    });
+
+    // Insert timetable violating daySchedules (Saturday P2 is disabled!)
+    await Timetable.create({
+      status: 'DRAFT',
+      version: 1,
+      academicContext: { academicYearId: yr._id, semesterId: sem._id, departmentId: dept._id, divisionIds: [div._id] },
+      entries: [
+        {
+          sessionId: sessions[0]._id,
+          subjectId: subject._id,
+          facultyId: fac._id,
+          resourceId: resRoom._id,
+          divisionId: div._id,
+          day: 'Saturday',
+          startPeriodId: 'P2',
+          periodIds: ['P2'],
+        },
+      ],
+    });
+
+    const rep = await revalidateAllTimetables();
+    expect(rep.total).toBe(1);
+    expect(rep.failed).toBe(1);
+    expect(rep.results[0].code).toBe('DAY_SCHEDULE_PERIOD_DISABLED');
+    // Confirm read-only (DB document unchanged)
+    expect(await Timetable.countDocuments()).toBe(1);
   });
 });

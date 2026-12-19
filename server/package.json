@@ -3,13 +3,17 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "scripts": {
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
     "lint": "oxlint",
     "start": "node index.js",
     "dev": "node index.js",
     "seed:admin": "node scripts/seedAdmin.js",
-    "seed:demo": "node scripts/seedDemo.js"
+    "seed:demo": "node scripts/seedDemo.js",
+    "revalidate:all": "node scripts/revalidateAll.js"
   },
   "keywords": [],
   "author": "",

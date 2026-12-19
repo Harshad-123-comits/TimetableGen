@@ -1,6 +1,7 @@
 const { Faculty, FacultyAvailability, FacultyLeave } = require('../models/Faculty');
 const { sendError } = require('../middleware/errorMiddleware');
 const { findWithOptionalPagination } = require('../utils/pagination');
+const { formatDateInTimeZone } = require('../utils/timezone');
 
 const isOwnFaculty = (req, facultyId) => {
   if (!req.user || req.user.role !== 'FACULTY') return true;
@@ -98,7 +99,12 @@ exports.getLeaves = async (req, res) => {
       return sendError(res, 403, 'FORBIDDEN', 'Faculty can only view their own leaves');
     }
     const leaves = await FacultyLeave.find({ facultyId: req.params.id }).sort({ date: 1 }).lean();
-    res.json(leaves);
+    res.json(
+      leaves.map((l) => ({
+        ...l,
+        dateYmd: formatDateInTimeZone(l.date),
+      }))
+    );
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

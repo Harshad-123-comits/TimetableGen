@@ -63,6 +63,7 @@ COLLEGE_TIMEZONE=Asia/Kolkata
 GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_IMPORT_MODEL=gemini-3.5-flash
+GEMINI_IMPORT_FALLBACK_MODEL=gemini-3.5-flash-lite
 # GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
 # GCS_BUCKET_NAME=your-gcs-bucket-for-pdf-ocr
 

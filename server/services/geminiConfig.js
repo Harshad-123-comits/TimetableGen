@@ -1,5 +1,6 @@
 const DEFAULT_CONSTRAINT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_IMPORT_MODEL = 'gemini-3.5-flash';
+const DEFAULT_IMPORT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 const state = {
   lastSuccessfulCheck: null,
@@ -24,6 +25,11 @@ function getImportModel() {
   return sharedModel || DEFAULT_IMPORT_MODEL;
 }
 
+function getImportFallbackModel() {
+  const fb = String(process.env.GEMINI_IMPORT_FALLBACK_MODEL || '').trim();
+  return fb || DEFAULT_IMPORT_FALLBACK_MODEL;
+}
+
 function recordGeminiSuccess(operation, model) {
   state.lastSuccessfulCheck = new Date().toISOString();
   state.lastSuccessfulModel = model || null;
@@ -35,6 +41,7 @@ function getAiHealthStatus() {
     configured: isGeminiConfigured(),
     constraintModel: getConstraintModel(),
     importModel: getImportModel(),
+    importFallbackModel: getImportFallbackModel(),
     lastSuccessfulCheck: state.lastSuccessfulCheck,
   };
 }
@@ -100,6 +107,15 @@ function classifyGeminiError(error, modelEnvVar = 'GEMINI_MODEL') {
     };
   }
 
+  if (status === 503 || /\b503\b/.test(lower) || lower.includes('unavailable') || lower.includes('high demand')) {
+    return {
+      code: 'GEMINI_SERVICE_UNAVAILABLE',
+      httpStatus: 503,
+      envVar: modelEnvVar,
+      message: `Gemini model temporarily overloaded (503). Retry shortly or change ${modelEnvVar} / GEMINI_IMPORT_FALLBACK_MODEL.`,
+    };
+  }
+
   return {
     code: 'GEMINI_PARSE_ERROR',
     httpStatus: 502,
@@ -111,9 +127,11 @@ function classifyGeminiError(error, modelEnvVar = 'GEMINI_MODEL') {
 module.exports = {
   DEFAULT_CONSTRAINT_MODEL,
   DEFAULT_IMPORT_MODEL,
+  DEFAULT_IMPORT_FALLBACK_MODEL,
   isGeminiConfigured,
   getConstraintModel,
   getImportModel,
+  getImportFallbackModel,
   recordGeminiSuccess,
   getAiHealthStatus,
   resetAiHealthStatus,
