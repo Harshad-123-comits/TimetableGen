@@ -22,16 +22,26 @@ const buildRateLimitHandler = (message) => (req, res, _next, options) => {
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10000,
+  max: Number(process.env.GLOBAL_RATE_LIMIT_MAX || 1000),
   standardHeaders: true,
   legacyHeaders: false,
   skip: shouldSkipRateLimit,
   handler: buildRateLimitHandler('Too many requests.'),
 });
 
+const authIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.AUTH_IP_RATE_LIMIT_MAX || 50),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: shouldSkipRateLimit,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
+  handler: buildRateLimitHandler('Too many authentication attempts from this IP.'),
+});
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: Number(process.env.AUTH_RATE_LIMIT_MAX || 20),
   standardHeaders: true,
   legacyHeaders: false,
   skip: shouldSkipRateLimit,
@@ -45,7 +55,7 @@ const authLimiter = rateLimit({
 
 const expensiveLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: Number(process.env.EXPENSIVE_RATE_LIMIT_MAX || 30),
   standardHeaders: true,
   legacyHeaders: false,
   skip: shouldSkipRateLimit,
@@ -60,6 +70,7 @@ const expensiveLimiter = rateLimit({
 
 module.exports = {
   globalLimiter,
+  authIpLimiter,
   authLimiter,
   expensiveLimiter,
 };

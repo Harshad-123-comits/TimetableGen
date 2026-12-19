@@ -88,19 +88,28 @@ pip install -r requirements.txt
 ```
 
 ### 3. Seed Initial Data
-Use the included seed scripts in `server/`:
+Use the included CLI scripts in `server/`:
 
-- **First ADMIN account only:**
+- **First ADMIN account (CLI-only, required before first login; no public signup):**
   ```bash
   cd server
-  npm run seed:admin
+  SEED_ADMIN_EMAIL=admin@college.edu SEED_ADMIN_PASSWORD="StrongPassword1!" npm run seed:admin
   ```
-- **Complete working Demo College** (config, years, semesters, departments, 2 divisions, 4 batches, rooms, labs, equipment, 6 faculty + availability, subjects, sessions, constraints, plus `ADMIN` and `FACULTY` logins):
+  `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` are mandatory (min 8 chars, mixed case, digit/symbol) with no hard-coded defaults. In Docker Compose production:
+  ```bash
+  docker compose exec -e SEED_ADMIN_EMAIL=admin@college.edu -e SEED_ADMIN_PASSWORD="StrongPassword1!" api npm run seed:admin
+  ```
+- **Complete working Demo College** (development/testing only — refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true`):
   ```bash
   cd server
   npm run seed:demo
   ```
-  Override default seeded passwords with `SEED_ADMIN_PASSWORD` / `SEED_DEFAULT_PASSWORD` before running if desired. Wait until after seeding before generating your first timetable in 2 clicks.
+- **Upgrading from a pre-simplify database** (`--dry-run` first to review legacy `HOD` accounts and demote anyone who should only be `FACULTY`):
+  ```bash
+  cd server
+  npm run migrate:simplify -- --dry-run
+  npm run migrate:simplify
+  ```
 
 ### 4. Start Development Servers
 ```bash
@@ -152,11 +161,15 @@ scheduler/venv/Scripts/python.exe -m pytest scheduler/   # Windows
 # scheduler/venv/bin/python -m pytest scheduler/          # Linux/macOS
 ```
 
+## Security Notes & Trade-offs
+
+- **Token Storage (`localStorage` + Refresh Token Rotation)**: Access tokens (15m JWT) and refresh tokens (7d TTL index in MongoDB) are stored in `localStorage` so SPA reloads and cross-origin dev proxying work without cookie CSRF complexity. Trade-off: tokens in `localStorage` are readable by any same-origin XSS script, so Content-Security-Policy and strict sanitization must be maintained. Refresh tokens use SHA-256 hashing at rest, automatic MongoDB TTL expiry (`expiresAt`), and reuse detection (`TOKEN_REUSE_DETECTED` revokes all active tokens for that user if a rotated token is replayed).
+
 ## Troubleshooting
 
 - **Solver unavailable / `/api/health` returns 503**: Ensure `scheduler/venv` exists and has `ortools` + `pydantic` installed, or set `PYTHON_EXECUTABLE` in `.env` to your Python binary.
 - **401 Unauthorized loops**: Check that `JWT_SECRET` is configured and stable across server restarts, and verify your system clock matches token expiry.
 - **409 Conflict (`TIMETABLE_CHANGED`) when dragging sessions or publishing**: Another user or tab updated the timetable version; click **Reload** in the conflict banner to fetch the latest version before re-applying changes.
-- **429 Too Many Requests**: Auth routes allow 20 requests/15 min and solver generation allows 10 runs/15 min (keyed by authenticated user); wait for the duration shown in the `Retry-After` toast notice.
+- **429 Too Many Requests**: Auth routes allow 50 requests/15 min per IP across emails and 20 requests/15 min per IP+email; solver endpoints default to 30 runs/15 min per user (`EXPENSIVE_RATE_LIMIT_MAX`); global API limit is 1000 requests/15 min per IP.
 - **PDF OCR fails without Cloud Storage**: Google Vision async PDF OCR uses `GCS_BUCKET_NAME` when configured; otherwise it automatically falls back to local `pdftoppm` rendering if `poppler-utils` is installed on the host/container.
 - **Solver returns `INFEASIBLE`**: Review the structured conflict diagnostics surfaced below the scheduler grid (e.g., excessive faculty consecutive limits, insufficient lab workstations, or conflicting active rules).

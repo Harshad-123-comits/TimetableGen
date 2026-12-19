@@ -4,6 +4,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const app = require('../index');
 const { AcademicYear, Semester, Department, Division } = require('../models/AcademicHierarchy');
 const Timetable = require('../models/Timetable');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -32,8 +33,12 @@ beforeEach(async () => {
   sem1 = await Semester.create({ name: 'Sem 1', academicYearId: yr._id });
   cseDept = await Department.create({ name: 'Computer Science', code: 'CSE' });
 
-  const adminReg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Admin',
+    email: 'admin@test.edu',
+    password: 'Password123!',
+  });
+  const adminReg = await request(app).post('/api/auth/login').send({
     email: 'admin@test.edu',
     password: 'Password123!',
   });

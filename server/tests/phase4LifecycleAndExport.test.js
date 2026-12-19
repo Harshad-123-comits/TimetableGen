@@ -6,6 +6,7 @@ const app = require('../index');
 const Timetable = require('../models/Timetable');
 const { generateCsv, generatePdf } = require('../services/exportService');
 const { computeAnalytics } = require('../services/analyticsService');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -25,8 +26,12 @@ beforeEach(async () => {
   for (const col of collections) {
     await col.deleteMany({});
   }
-  const reg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Phase4 Admin',
+    email: 'p4admin@college.edu',
+    password: 'Password123!',
+  });
+  const reg = await request(app).post('/api/auth/login').send({
     email: 'p4admin@college.edu',
     password: 'Password123!',
   });

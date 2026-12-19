@@ -2,7 +2,10 @@ const express = require('express');
 const router = express.Router();
 const Notification = require('../models/Notification');
 const { protect } = require('../middleware/authMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const { sendError } = require('../middleware/errorMiddleware');
+
+router.param('id', validateObjectId('id'));
 
 router.get('/', protect, async (req, res, next) => {
   try {

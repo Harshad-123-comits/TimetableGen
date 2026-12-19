@@ -3,9 +3,12 @@ const router = express.Router();
 const Timetable = require('../models/Timetable');
 const { Subject } = require('../models/Subject');
 const { protect, authorize } = require('../middleware/authMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const { buildSchedulerInput } = require('../services/schedulerService');
 const { generateCsv, generatePdf } = require('../services/exportService');
 const { computeAnalytics } = require('../services/analyticsService');
+
+router.param('id', validateObjectId('id'));
 
 // Middleware to load and validate timetable access
 const loadTimetable = async (req, res, next) => {
@@ -38,7 +41,7 @@ const loadTimetable = async (req, res, next) => {
     req.timetable = timetable;
     next();
   } catch (error) {
-    res.status(500).json({ message: 'Error loading timetable', error: error.message });
+    return next(error);
   }
 };
 
@@ -54,7 +57,7 @@ const enrichSubjectsIfNeeded = async (schedulerInput) => {
   return schedulerInput;
 };
 
-router.get('/timetable/:id/csv', protect, loadTimetable, async (req, res) => {
+router.get('/timetable/:id/csv', protect, loadTimetable, async (req, res, next) => {
   try {
     const schedulerInput = await enrichSubjectsIfNeeded(
       await buildSchedulerInput(req.timetable.academicContext, {
@@ -69,12 +72,11 @@ router.get('/timetable/:id/csv', protect, loadTimetable, async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename=timetable-${req.timetable._id}.csv`);
     res.status(200).send(csvContent);
   } catch (error) {
-    console.error('CSV Export Error:', error);
-    res.status(500).json({ message: 'Error generating CSV', error: error.message });
+    return next(error);
   }
 });
 
-router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
+router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res, next) => {
   try {
     const schedulerInput = await enrichSubjectsIfNeeded(
       await buildSchedulerInput(req.timetable.academicContext, {
@@ -89,12 +91,11 @@ router.get('/timetable/:id/pdf', protect, loadTimetable, async (req, res) => {
     
     await generatePdf(req.timetable, schedulerInput, res, { view, entityId });
   } catch (error) {
-    console.error('PDF Export Error:', error);
-    res.status(500).json({ message: 'Error generating PDF', error: error.message });
+    return next(error);
   }
 });
 
-router.get('/timetable/:id/analytics', protect, authorize('ADMIN'), loadTimetable, async (req, res) => {
+router.get('/timetable/:id/analytics', protect, authorize('ADMIN'), loadTimetable, async (req, res, next) => {
   try {
     const schedulerInput = await buildSchedulerInput(req.timetable.academicContext, {
       configurationSnapshot: req.timetable.configurationSnapshot,
@@ -103,8 +104,7 @@ router.get('/timetable/:id/analytics', protect, authorize('ADMIN'), loadTimetabl
     const analytics = computeAnalytics(req.timetable, schedulerInput);
     res.json(analytics);
   } catch (error) {
-    console.error('Analytics Error:', error);
-    res.status(500).json({ message: 'Error computing analytics', error: error.message });
+    return next(error);
   }
 });
 

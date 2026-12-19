@@ -2,6 +2,7 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const app = require('../index');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -22,8 +23,12 @@ beforeEach(async () => {
     await col.deleteMany({});
   }
 
-  const regRes = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Contract Admin',
+    email: 'contract-admin@college.edu',
+    password: 'Password123!',
+  });
+  const regRes = await request(app).post('/api/auth/login').send({
     email: 'contract-admin@college.edu',
     password: 'Password123!',
   });

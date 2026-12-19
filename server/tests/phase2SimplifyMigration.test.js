@@ -111,6 +111,20 @@ describe('Phase 2 Simplify Migration (idempotency on seeded legacy DB copy)', ()
       status: 'IN_PROGRESS',
     });
 
+    // Dry-run reports all planned changes & HOD list without writing to DB
+    const dryReport = await migrateSimplify({ dryRun: true });
+    expect(dryReport.dryRun).toBe(true);
+    expect(dryReport.hodUsersToPromote).toEqual([
+      { email: 'legacy.csehod@test.edu', name: 'Legacy CSE HOD', department: 'CSE' },
+      { email: 'legacy.ecehod@test.edu', name: 'Legacy ECE HOD', department: 'ECE' },
+    ]);
+    expect(dryReport.timetableChanges).toHaveLength(3);
+    expect(dryReport.impactReportsToUpdate).toBe(1);
+    expect(dryReport.examWizardSessionsToDelete).toBe(1);
+    // DB must remain unmodified after dry-run
+    expect((await User.findById(hodId1).lean()).role).toBe('HOD');
+    expect((await Timetable.findById(ttAppReqId).lean()).status).toBe('APPROVAL_REQUESTED');
+
     // Run 1st migration pass
     const first = await migrateSimplify();
     expect(first).toEqual({

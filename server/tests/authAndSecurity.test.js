@@ -98,36 +98,12 @@ describe('Phase 1: Auth & Security', () => {
     });
   });
 
-  describe('Bootstrap Registration, Login, Refresh & Logout', () => {
-    it('allows first-user bootstrap as ADMIN regardless of body.role, then enforces ADMIN-only register', async () => {
+  describe('CLI Admin Seeding, ADMIN-only Registration, Login, Refresh & Logout', () => {
+    it('blocks public register and bootstrap-status even on empty DB; seeds admin via CLI and enforces ADMIN-only register', async () => {
       const statusBefore = await request(app).get('/api/auth/bootstrap-status');
-      expect(statusBefore.statusCode).toBe(200);
-      expect(statusBefore.body.needsBootstrap).toBe(true);
+      expect(statusBefore.statusCode).toBe(404);
 
-      // First user tries passing role: 'FACULTY' -> forced to 'ADMIN'
-      const firstRes = await request(app)
-        .post('/api/auth/register')
-        .send({
-          name: 'First Admin',
-          email: 'first@college.edu',
-          password: 'Password123!',
-          role: 'FACULTY',
-        });
-
-      expect(firstRes.statusCode).toBe(201);
-      expect(firstRes.body.role).toBe('ADMIN');
-      expect(firstRes.body.token).toBeDefined();
-      expect(firstRes.body.refreshToken).toBeDefined();
-
-      // Verify short JWT expiry (<= 1 day, not 30d)
-      const decoded = jwt.verify(firstRes.body.token, getJwtSecret());
-      expect(decoded.exp - decoded.iat).toBeLessThanOrEqual(86400);
-
-      const statusAfter = await request(app).get('/api/auth/bootstrap-status');
-      expect(statusAfter.body.needsBootstrap).toBe(false);
-
-      // Unauthenticated second registration fails with 401
-      const unauthRes = await request(app)
+      const unauthEmpty = await request(app)
         .post('/api/auth/register')
         .send({
           name: 'Hacker',
@@ -135,12 +111,29 @@ describe('Phase 1: Auth & Security', () => {
           password: 'Password123!',
           role: 'ADMIN',
         });
-      expect(unauthRes.statusCode).toBe(401);
+      expect(unauthEmpty.statusCode).toBe(401);
+
+      await seedInitialAdmin({
+        name: 'First Admin',
+        email: 'first@college.edu',
+        password: 'Password123!',
+      });
+      const adminLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'first@college.edu', password: 'Password123!' });
+      expect(adminLogin.statusCode).toBe(200);
+      expect(adminLogin.body.role).toBe('ADMIN');
+      expect(adminLogin.body.token).toBeDefined();
+      expect(adminLogin.body.refreshToken).toBeDefined();
+
+      // Verify short JWT expiry (<= 1 day, not 30d)
+      const decoded = jwt.verify(adminLogin.body.token, getJwtSecret());
+      expect(decoded.exp - decoded.iat).toBeLessThanOrEqual(86400);
 
       // Admin registers a FACULTY user
       const facRes = await request(app)
         .post('/api/auth/register')
-        .set('Authorization', `Bearer ${firstRes.body.token}`)
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
         .send({
           name: 'Faculty User',
           email: 'faculty@college.edu',

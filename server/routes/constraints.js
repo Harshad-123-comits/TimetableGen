@@ -3,7 +3,7 @@ const router = express.Router();
 const constraintController = require('../controllers/constraintController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
-const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const {
   constraintCreateSchema,
   constraintUpdateSchema,
@@ -11,11 +11,13 @@ const {
   aiParseSchema,
 } = require('../utils/schemas');
 
+router.param('id', validateObjectId('id'));
+
 // Registry
 router.get('/registry', protect, constraintController.getRegistry);
 
 // AI
-router.post('/ai/parse', protect, expensiveLimiter, authorize('ADMIN'), validate(aiParseSchema), constraintController.parseAIConstraint);
+router.post('/ai/parse', protect, authorize('ADMIN'), validate(aiParseSchema), constraintController.parseAIConstraint);
 router.post('/analyze-conflicts', protect, authorize('ADMIN'), constraintController.analyzeConflicts);
 router.post('/preview-impact', protect, authorize('ADMIN'), constraintController.previewConstraintImpact);
 

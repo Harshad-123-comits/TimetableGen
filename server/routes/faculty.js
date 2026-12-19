@@ -12,12 +12,15 @@ const {
 } = require('../controllers/facultyController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const {
   facultyCreateSchema,
   facultyUpdateSchema,
   facultyAvailabilitySchema,
   facultyLeaveSchema,
 } = require('../utils/schemas');
+
+router.param('id', validateObjectId('id'));
 
 router.get('/', protect, getFaculties);
 router.post('/', protect, authorize('ADMIN'), validate(facultyCreateSchema), createFaculty);

@@ -16,6 +16,7 @@ const { revalidateAllTimetables } = require('../scripts/revalidateAll');
 const entityResolutionService = require('../services/entityResolutionService');
 const ImportSession = require('../models/ImportSession');
 const User = require('../models/User');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -36,8 +37,12 @@ beforeEach(async () => {
     await col.deleteMany({});
   }
   await User.deleteMany({});
-  const reg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Audit Admin',
+    email: 'auditadmin@example.com',
+    password: 'Password123!',
+  });
+  const reg = await request(app).post('/api/auth/login').send({
     email: 'auditadmin@example.com',
     password: 'Password123!',
   });

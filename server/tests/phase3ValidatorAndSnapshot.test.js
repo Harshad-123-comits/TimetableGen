@@ -168,8 +168,13 @@ describe('Phase 3: Node Hardened Validator & Stable Config IDs', () => {
   });
 
   it('preserves period IDs across CollegeConfig edits', async () => {
-    const reg = await request(app).post('/api/auth/register').send({
+    const { seedInitialAdmin } = require('../scripts/seedAdmin');
+    await seedInitialAdmin({
       name: 'Config Admin',
+      email: 'cfg-admin@college.edu',
+      password: 'Password123!',
+    });
+    const reg = await request(app).post('/api/auth/login').send({
       email: 'cfg-admin@college.edu',
       password: 'Password123!',
     });

@@ -2,55 +2,57 @@ const Equipment = require('../models/Equipment');
 const { findWithOptionalPagination } = require('../utils/pagination');
 
 // Get all equipment
-exports.getAllEquipment = async (req, res) => {
+exports.getAllEquipment = async (req, res, next) => {
   try {
     const equipment = await findWithOptionalPagination(Equipment, {}, req, { sort: { name: 1 } });
     res.json(equipment);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching equipment', error: error.message });
+    return next(error);
   }
 };
 
 // Get single equipment
-exports.getEquipmentById = async (req, res) => {
+exports.getEquipmentById = async (req, res, next) => {
   try {
     const equipment = await Equipment.findById(req.params.id).lean();
     if (!equipment) return res.status(404).json({ message: 'Equipment not found' });
     res.json(equipment);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching equipment', error: error.message });
+    return next(error);
   }
 };
 
 // Create equipment
-exports.createEquipment = async (req, res) => {
+exports.createEquipment = async (req, res, next) => {
   try {
     const newEquipment = new Equipment(req.body);
     const savedEquipment = await newEquipment.save();
     res.status(201).json(savedEquipment);
   } catch (error) {
-    res.status(400).json({ message: 'Error creating equipment', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
 // Update equipment
-exports.updateEquipment = async (req, res) => {
+exports.updateEquipment = async (req, res, next) => {
   try {
     const updatedEquipment = await Equipment.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after', runValidators: true });
     if (!updatedEquipment) return res.status(404).json({ message: 'Equipment not found' });
     res.json(updatedEquipment);
   } catch (error) {
-    res.status(400).json({ message: 'Error updating equipment', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
 // Delete equipment
-exports.deleteEquipment = async (req, res) => {
+exports.deleteEquipment = async (req, res, next) => {
   try {
     const deletedEquipment = await Equipment.findByIdAndDelete(req.params.id);
     if (!deletedEquipment) return res.status(404).json({ message: 'Equipment not found' });
     res.json({ message: 'Equipment deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting equipment', error: error.message });
+    return next(error);
   }
 };

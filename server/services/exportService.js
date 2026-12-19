@@ -1,6 +1,14 @@
 const { createObjectCsvStringifier } = require('csv-writer');
 const PDFDocument = require('pdfkit');
 
+function sanitizeCsvCell(val) {
+  const str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 function filterEntriesByView(entries = [], { view, entityId } = {}) {
   if (!view || !entityId) return entries;
   if (view === 'faculty') {
@@ -45,18 +53,18 @@ async function generateCsv(timetable, schedulerInput, filterOpts = {}) {
     }
 
     records.push({
-      sessionId: entry.sessionId,
-      day: entry.day,
-      startPeriod: entry.startPeriodId,
-      startTime,
-      endTime,
-      subject: subj.name,
-      subjectCode: subj.code || '',
-      faculty: fac ? fac.name : 'Unknown',
-      resource: res ? res.name : 'None',
-      division: div.name,
-      batch: entry.batchIds && entry.batchIds.length > 0 ? entry.batchIds.join(', ') : 'All',
-      sessionType: s ? (s.sessionType || s.type || 'Lecture') : 'Unknown',
+      sessionId: sanitizeCsvCell(entry.sessionId),
+      day: sanitizeCsvCell(entry.day),
+      startPeriod: sanitizeCsvCell(entry.startPeriodId),
+      startTime: sanitizeCsvCell(startTime),
+      endTime: sanitizeCsvCell(endTime),
+      subject: sanitizeCsvCell(subj.name),
+      subjectCode: sanitizeCsvCell(subj.code || ''),
+      faculty: sanitizeCsvCell(fac ? fac.name : 'Unknown'),
+      resource: sanitizeCsvCell(res ? res.name : 'None'),
+      division: sanitizeCsvCell(div.name),
+      batch: sanitizeCsvCell(entry.batchIds && entry.batchIds.length > 0 ? entry.batchIds.join(', ') : 'All'),
+      sessionType: sanitizeCsvCell(s ? (s.sessionType || s.type || 'Lecture') : 'Unknown'),
     });
   }
 
@@ -78,12 +86,14 @@ async function generateCsv(timetable, schedulerInput, filterOpts = {}) {
   });
 
   let csvContent = '';
-  csvContent += `"Timetable Version","${timetable.version}"\n`;
-  csvContent += `"Status","${timetable.status}"\n`;
+  csvContent += `"Timetable Version","${sanitizeCsvCell(timetable.version).replace(/"/g, '""')}"\n`;
+  csvContent += `"Status","${sanitizeCsvCell(timetable.status).replace(/"/g, '""')}"\n`;
   if (filterOpts.view && filterOpts.entityId) {
-    csvContent += `"View Filter","${filterOpts.view}:${filterOpts.entityId}"\n`;
+    const viewTag = sanitizeCsvCell(`${filterOpts.view}:${filterOpts.entityId}`).replace(/"/g, '""');
+    csvContent += `"View Filter","${viewTag}"\n`;
   }
-  csvContent += `"Generated Date","${timetable.generationMetadata?.generationTimestamp || new Date().toISOString()}"\n\n`;
+  const genTs = sanitizeCsvCell(timetable.generationMetadata?.generationTimestamp || new Date().toISOString()).replace(/"/g, '""');
+  csvContent += `"Generated Date","${genTs}"\n\n`;
 
   csvContent += csvStringifier.getHeaderString();
   if (records.length > 0) {

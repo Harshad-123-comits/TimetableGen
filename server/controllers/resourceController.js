@@ -4,36 +4,38 @@ const { findWithOptionalPagination } = require('../utils/pagination');
 
 // --- Resource Types ---
 
-exports.getAllResourceTypes = async (req, res) => {
+exports.getAllResourceTypes = async (req, res, next) => {
   try {
     const types = await findWithOptionalPagination(ResourceType, {}, req, { sort: { name: 1 } });
     res.json(types);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching resource types', error: error.message });
+    return next(error);
   }
 };
 
-exports.createResourceType = async (req, res) => {
+exports.createResourceType = async (req, res, next) => {
   try {
     const newType = new ResourceType(req.body);
     const savedType = await newType.save();
     res.status(201).json(savedType);
   } catch (error) {
-    res.status(400).json({ message: 'Error creating resource type', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
-exports.updateResourceType = async (req, res) => {
+exports.updateResourceType = async (req, res, next) => {
   try {
     const updatedType = await ResourceType.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after', runValidators: true });
     if (!updatedType) return res.status(404).json({ message: 'Resource type not found' });
     res.json(updatedType);
   } catch (error) {
-    res.status(400).json({ message: 'Error updating resource type', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
-exports.deleteResourceType = async (req, res) => {
+exports.deleteResourceType = async (req, res, next) => {
   try {
     // Check if any resources are using this type
     const resourceCount = await Resource.countDocuments({ resourceTypeId: req.params.id });
@@ -45,14 +47,14 @@ exports.deleteResourceType = async (req, res) => {
     if (!deletedType) return res.status(404).json({ message: 'Resource type not found' });
     res.json({ message: 'Resource type deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting resource type', error: error.message });
+    return next(error);
   }
 };
 
 
 // --- Resources ---
 
-exports.getAllResources = async (req, res) => {
+exports.getAllResources = async (req, res, next) => {
   try {
     const filters = { isActive: true };
     if (req.query.category) filters.resourceCategory = req.query.category;
@@ -64,11 +66,11 @@ exports.getAllResources = async (req, res) => {
     });
     res.json(resources);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching resources', error: error.message });
+    return next(error);
   }
 };
 
-exports.getResourceById = async (req, res) => {
+exports.getResourceById = async (req, res, next) => {
   try {
     const resource = await Resource.findById(req.params.id)
       .populate('resourceTypeId')
@@ -78,36 +80,38 @@ exports.getResourceById = async (req, res) => {
     if (!resource) return res.status(404).json({ message: 'Resource not found' });
     res.json(resource);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching resource', error: error.message });
+    return next(error);
   }
 };
 
-exports.createResource = async (req, res) => {
+exports.createResource = async (req, res, next) => {
   try {
     const newResource = new Resource(req.body);
     const savedResource = await newResource.save();
     res.status(201).json(savedResource);
   } catch (error) {
-    res.status(400).json({ message: 'Error creating resource', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
-exports.updateResource = async (req, res) => {
+exports.updateResource = async (req, res, next) => {
   try {
     const updatedResource = await Resource.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after', runValidators: true });
     if (!updatedResource) return res.status(404).json({ message: 'Resource not found' });
     res.json(updatedResource);
   } catch (error) {
-    res.status(400).json({ message: 'Error updating resource', error: error.message });
+    error.statusCode = error.statusCode || 400;
+    return next(error);
   }
 };
 
-exports.deleteResource = async (req, res) => {
+exports.deleteResource = async (req, res, next) => {
   try {
     const deletedResource = await Resource.findByIdAndDelete(req.params.id);
     if (!deletedResource) return res.status(404).json({ message: 'Resource not found' });
     res.json({ message: 'Resource deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting resource', error: error.message });
+    return next(error);
   }
 };

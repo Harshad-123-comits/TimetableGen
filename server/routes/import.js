@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const { protect, authorize } = require('../middleware/authMiddleware');
-const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const { AppError, sendError } = require('../middleware/errorMiddleware');
 const ImportSession = require('../models/ImportSession');
 const Timetable = require('../models/Timetable');
@@ -33,6 +33,8 @@ const csvUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+
+router.param('id', validateObjectId('id'));
 
 function parseCsvText(csvText) {
   let text = String(csvText || '');
@@ -93,7 +95,6 @@ function parseCsvText(csvText) {
 router.post(
   '/timetable',
   protect,
-  expensiveLimiter,
   authorize('ADMIN'),
   upload.single('file'),
   async (req, res) => {

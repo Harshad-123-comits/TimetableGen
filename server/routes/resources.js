@@ -3,12 +3,15 @@ const router = express.Router();
 const resourceController = require('../controllers/resourceController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const {
   resourceTypeCreateSchema,
   resourceTypeUpdateSchema,
   resourceCreateSchema,
   resourceUpdateSchema,
 } = require('../utils/schemas');
+
+router.param('id', validateObjectId('id'));
 
 // Resource Types
 router.get('/types', protect, resourceController.getAllResourceTypes);

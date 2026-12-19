@@ -23,6 +23,9 @@ const {
   deleteBatch,
 } = require('../controllers/academicController');
 const { protect, authorize } = require('../middleware/authMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
+
+router.param('id', validateObjectId('id'));
 const { validate } = require('../middleware/validateMiddleware');
 const {
   academicYearCreateSchema,

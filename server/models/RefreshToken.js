@@ -15,7 +15,6 @@ const RefreshTokenSchema = new mongoose.Schema({
   expiresAt: {
     type: Date,
     required: true,
-    index: true,
   },
   revokedAt: {
     type: Date,
@@ -26,5 +25,7 @@ const RefreshTokenSchema = new mongoose.Schema({
     default: Date.now,
   },
 });
+
+RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model('RefreshToken', RefreshTokenSchema);

@@ -3,7 +3,10 @@ const router = express.Router();
 const equipmentController = require('../controllers/equipmentController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const { equipmentCreateSchema, equipmentUpdateSchema } = require('../utils/schemas');
+
+router.param('id', validateObjectId('id'));
 
 router.get('/', protect, equipmentController.getAllEquipment);
 router.post('/', protect, authorize('ADMIN'), validate(equipmentCreateSchema), equipmentController.createEquipment);

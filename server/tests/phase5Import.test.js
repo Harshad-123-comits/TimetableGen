@@ -25,6 +25,7 @@ const { Faculty, FacultyAvailability } = require('../models/Faculty');
 const Resource = require('../models/Resource');
 const ResourceType = require('../models/ResourceType');
 const SessionGenerationService = require('../services/sessionService');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -44,8 +45,12 @@ beforeEach(async () => {
   for (const col of collections) {
     await col.deleteMany({});
   }
-  const reg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Import Admin',
+    email: 'import-admin@college.edu',
+    password: 'Password123!',
+  });
+  const reg = await request(app).post('/api/auth/login').send({
     email: 'import-admin@college.edu',
     password: 'Password123!',
   });

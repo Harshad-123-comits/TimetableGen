@@ -9,6 +9,7 @@ const ResourceType = require('../models/ResourceType');
 const Resource = require('../models/Resource');
 const SessionGenerationService = require('../services/sessionService');
 const Timetable = require('../models/Timetable');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -68,8 +69,12 @@ beforeEach(async () => {
     capacity: 60,
   });
 
-  const adminReg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Admin',
+    email: 'admin@test.edu',
+    password: 'Password123!',
+  });
+  const adminReg = await request(app).post('/api/auth/login').send({
     email: 'admin@test.edu',
     password: 'Password123!',
   });

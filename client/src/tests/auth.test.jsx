@@ -15,7 +15,6 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
 
   it('redirects unauthenticated users to /login and supports sign in', async () => {
     server.use(
-      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false })),
       http.post('/api/auth/login', async ({ request }) => {
         const body = await request.json();
         if (body.email === 'admin@college.edu' && body.password === 'Admin123!') {
@@ -82,7 +81,6 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
           facultyId: 'f1',
         })
       ),
-      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false })),
       http.get('/api/dashboard/summary', () =>
         HttpResponse.json({ counts: { departments: 1, faculty: 1, subjects: 1, resources: 1, constraints: 0, timetables: 0, publishedTimetables: 0 }, latestTimetables: [] })
       )
@@ -111,8 +109,7 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
       ),
       http.post('/api/auth/refresh', () =>
         HttpResponse.json({ success: false, error: { code: 'INVALID_REFRESH_TOKEN', message: 'Invalid' } }, { status: 401 })
-      ),
-      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false }))
+      )
     );
 
     render(<App />);
@@ -125,7 +122,6 @@ describe('Phase 1: Client Auth, ProtectedRoute, Role Sidebar & 401 Redirect', ()
 
   it('shows friendly message on 429 rate limit', async () => {
     server.use(
-      http.get('/api/auth/bootstrap-status', () => HttpResponse.json({ needsBootstrap: false })),
       http.post('/api/auth/login', () =>
         HttpResponse.json(
           {

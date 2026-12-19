@@ -18,10 +18,14 @@ const notificationService = require('../services/notificationService');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { expensiveLimiter } = require('../middleware/rateLimitMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
+const { validateObjectId, validateObjectIdQuery } = require('../middleware/validateObjectId');
 const {
   validateMoveSchema,
   moveSessionSchema,
 } = require('../utils/schemas');
+
+router.use('/timetables/:id', validateObjectId('id'));
+router.use('/impact/:id', validateObjectId('id'));
 
 const { validateTimetableHardened, timeToMinutes } = require('../services/timetableValidator');
 
@@ -119,21 +123,21 @@ function validateGenerateBody(academicContext, res) {
   return true;
 }
 
-router.post('/precheck', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/precheck', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const report = await runPrecheck(req.body || {});
     return res.json(report);
   } catch (err) {
-    return res.status(500).json({ message: 'Precheck failed', error: err.message });
+    return next(err);
   }
 });
 
-router.post('/context-summary', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/context-summary', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const summary = await getContextSummary(req.body || {});
     return res.json(summary);
   } catch (err) {
-    return res.status(500).json({ message: 'Failed to load context summary', error: err.message });
+    return next(err);
   }
 });
 
@@ -207,7 +211,7 @@ router.post('/jobs/:id/cancel', protect, authorize('ADMIN'), (req, res) => {
   return res.json({ jobId: job.id, status: job.status });
 });
 
-router.get('/my-timetable', protect, async (req, res) => {
+router.get('/my-timetable', protect, async (req, res, next) => {
   try {
     const facultyId = req.user?.facultyId;
     if (!facultyId) {
@@ -242,11 +246,11 @@ router.get('/my-timetable', protect, async (req, res) => {
       configurationSnapshot: timetables[0]?.configurationSnapshot || null,
     });
   } catch (err) {
-    return res.status(500).json({ message: 'Failed to load my timetable', error: err.message });
+    return next(err);
   }
 });
 
-router.get('/timetables', protect, async (req, res) => {
+router.get('/timetables', protect, validateObjectIdQuery('department', 'semester'), async (req, res, next) => {
   try {
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
@@ -304,11 +308,11 @@ router.get('/timetables', protect, async (req, res) => {
       .lean();
     res.json(filterEntriesIfFaculty(timetables));
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching timetables', error: error.message });
+    return next(error);
   }
 });
 
-router.get('/timetables/:id', protect, async (req, res) => {
+router.get('/timetables/:id', protect, async (req, res, next) => {
   try {
     const timetable = await Timetable.findById(req.params.id).lean();
     if (!timetable) return res.status(404).json({ message: 'Not found' });
@@ -332,7 +336,7 @@ router.get('/timetables/:id', protect, async (req, res) => {
     }
     res.json(timetable);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching timetable', error: error.message });
+    return next(error);
   }
 });
 
@@ -385,7 +389,7 @@ router.post('/validate-move', protect, authorize('ADMIN'), validate(validateMove
 });
 
 // Note: move endpoint requires ADMIN auth and uses atomic optimistic locking on version
-router.put('/timetables/:id/move', protect, authorize('ADMIN'), validate(moveSessionSchema), async (req, res) => {
+router.put('/timetables/:id/move', protect, authorize('ADMIN'), validate(moveSessionSchema), async (req, res, next) => {
   try {
     const { sessionId, targetDay, targetStartPeriodId, expectedVersion } = req.body;
 
@@ -480,11 +484,11 @@ router.put('/timetables/:id/move', protect, authorize('ADMIN'), validate(moveSes
 
     res.json(updated);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating timetable', error: error.message });
+    return next(error);
   }
 });
 
-router.patch('/timetables/:id/lock', protect, authorize('ADMIN'), async (req, res) => {
+router.patch('/timetables/:id/lock', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { sessionId, locked, expectedVersion } = req.body || {};
     if (!sessionId || typeof locked !== 'boolean') {
@@ -526,7 +530,7 @@ router.patch('/timetables/:id/lock', protect, authorize('ADMIN'), async (req, re
 
     return res.json(updated);
   } catch (err) {
-    return res.status(500).json({ message: 'Error toggling lock', error: err.message });
+    return next(err);
   }
 });
 
@@ -789,7 +793,7 @@ router.post('/timetables/:id/ai-edit-apply', protect, authorize('ADMIN'), async 
   }
 });
 
-router.post('/timetables/:id/validate', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/timetables/:id/validate', protect, expensiveLimiter, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { expectedVersion } = req.body || {};
     const timetable = await Timetable.findById(req.params.id).lean();
@@ -877,11 +881,11 @@ router.post('/timetables/:id/validate', protect, authorize('ADMIN'), async (req,
       timetable: updated,
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message || 'Validation failed' });
+    return next(err);
   }
 });
 
-router.post('/timetables/:id/create-draft', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/timetables/:id/create-draft', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const source = await Timetable.findById(req.params.id);
     if (!source) return res.status(404).json({ message: 'Not found' });
@@ -921,11 +925,11 @@ router.post('/timetables/:id/create-draft', protect, authorize('ADMIN'), async (
 
     res.json(newTimetable);
   } catch (error) {
-    res.status(500).json({ message: 'Error creating draft', error: error.message });
+    return next(error);
   }
 });
 
-router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { expectedVersion } = req.body || {};
     if (expectedVersion === undefined || expectedVersion === null) {
@@ -1010,21 +1014,21 @@ router.post('/timetables/:id/publish', protect, authorize('ADMIN'), async (req, 
 
     res.json(updated);
   } catch (error) {
-    res.status(500).json({ message: 'Error', error: error.message });
+    return next(error);
   }
 });
 
-router.get('/timetables/:id/audit', protect, authorize('ADMIN'), async (req, res) => {
+router.get('/timetables/:id/audit', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const logs = await TimetableAuditLog.find({ timetableId: req.params.id }).sort({ timestamp: -1 });
     res.json(logs);
   } catch (error) {
-    res.status(500).json({ message: 'Error', error: error.message });
+    return next(error);
   }
 });
 
 // --- Phase F: Impact Report & Rollback ---
-router.post('/impact', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/impact', protect, expensiveLimiter, authorize('ADMIN'), async (req, res, next) => {
   try {
     const result = await computeImpactReport({
       ...req.body,
@@ -1032,7 +1036,8 @@ router.post('/impact', protect, authorize('ADMIN'), async (req, res) => {
     });
     return res.json(result);
   } catch (err) {
-    return res.status(err.statusCode || 500).json({
+    if (!err.statusCode || err.statusCode >= 500) return next(err);
+    return res.status(err.statusCode).json({
       success: false,
       message: err.message,
       error: { code: err.code || 'IMPACT_ERROR', message: err.message },
@@ -1041,26 +1046,26 @@ router.post('/impact', protect, authorize('ADMIN'), async (req, res) => {
   }
 });
 
-router.get('/impact', protect, authorize('ADMIN'), async (_req, res) => {
+router.get('/impact', protect, authorize('ADMIN'), async (_req, res, next) => {
   try {
     const reports = await ImpactReport.find({}).sort({ createdAt: -1 }).limit(30).lean();
     return res.json(reports);
   } catch (err) {
-    return res.status(500).json({ message: 'Failed to load impact reports', error: err.message });
+    return next(err);
   }
 });
 
-router.get('/impact/:id', protect, authorize('ADMIN'), async (req, res) => {
+router.get('/impact/:id', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const report = await ImpactReport.findById(req.params.id).lean();
     if (!report) return res.status(404).json({ message: 'Impact report not found' });
     return res.json(report);
   } catch (err) {
-    return res.status(500).json({ message: 'Failed to load impact report', error: err.message });
+    return next(err);
   }
 });
 
-router.post('/impact/:id/reject', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/impact/:id/reject', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const { reason } = req.body || {};
     if (!reason || !String(reason).trim()) {
@@ -1074,16 +1079,17 @@ router.post('/impact/:id/reject', protect, authorize('ADMIN'), async (req, res) 
     await report.save();
     return res.json(report);
   } catch (err) {
-    return res.status(500).json({ message: 'Failed to reject impact report', error: err.message });
+    return next(err);
   }
 });
 
-router.post('/impact/:id/apply', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/impact/:id/apply', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const result = await applyImpactReport(req.params.id, req.user._id);
     return res.json(result);
   } catch (err) {
-    return res.status(err.statusCode || 500).json({
+    if (!err.statusCode || err.statusCode >= 500) return next(err);
+    return res.status(err.statusCode).json({
       success: false,
       message: err.message,
       error: { code: err.code || 'APPLY_IMPACT_ERROR', message: err.message },
@@ -1091,7 +1097,7 @@ router.post('/impact/:id/apply', protect, authorize('ADMIN'), async (req, res) =
   }
 });
 
-router.post('/timetables/:id/rollback', protect, authorize('ADMIN'), async (req, res) => {
+router.post('/timetables/:id/rollback', protect, authorize('ADMIN'), async (req, res, next) => {
   try {
     const current = await Timetable.findById(req.params.id);
     if (!current) return res.status(404).json({ message: 'Timetable not found' });
@@ -1171,7 +1177,7 @@ router.post('/timetables/:id/rollback', protect, authorize('ADMIN'), async (req,
 
     return res.json(restored);
   } catch (err) {
-    return res.status(500).json({ message: 'Rollback failed', error: err.message });
+    return next(err);
   }
 });
 

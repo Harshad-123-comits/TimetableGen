@@ -10,6 +10,7 @@ const Resource = require('../models/Resource');
 const SessionGenerationService = require('../services/sessionService');
 const Timetable = require('../models/Timetable');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const { seedInitialAdmin } = require('../scripts/seedAdmin');
 
 let mongoServer;
 let adminToken;
@@ -71,8 +72,12 @@ beforeEach(async () => {
   room1 = await Resource.create({ name: 'Room 101', code: 'R101', resourceTypeId: rtRoom._id, resourceCategory: 'ROOM', capacity: 60 });
   room2 = await Resource.create({ name: 'Room 102', code: 'R102', resourceTypeId: rtRoom._id, resourceCategory: 'ROOM', capacity: 60 });
 
-  const adminReg = await request(app).post('/api/auth/register').send({
+  await seedInitialAdmin({
     name: 'Admin',
+    email: 'admin@test.edu',
+    password: 'Password123!',
+  });
+  const adminReg = await request(app).post('/api/auth/login').send({
     email: 'admin@test.edu',
     password: 'Password123!',
   });

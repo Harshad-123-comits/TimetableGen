@@ -12,7 +12,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - MONGODB_URI=mongodb://${MONGO_INITDB_ROOT_USERNAME:-timetable_app}:${MONGO_INITDB_ROOT_PASSWORD:-changeme_mongo_pw}@mongodb:27017/timetable?authSource=admin
+      - MONGODB_URI=mongodb://${MONGO_INITDB_ROOT_USERNAME:-timetable_app}:${MONGO_INITDB_ROOT_PASSWORD:?MONGO_INITDB_ROOT_PASSWORD must be set}@mongodb:27017/timetable?authSource=admin
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
       - CLIENT_URL=${CLIENT_URL:-http://localhost}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
@@ -53,7 +53,7 @@ services:
     container_name: timetable_mongo
     environment:
       - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-timetable_app}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-changeme_mongo_pw}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:?MONGO_INITDB_ROOT_PASSWORD must be set}
       - MONGO_INITDB_DATABASE=timetable
     volumes:
       - mongo_data:/data/db
@@ -61,7 +61,7 @@ services:
       - timetable_net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_INITDB_ROOT_USERNAME:-timetable_app}", "-p", "${MONGO_INITDB_ROOT_PASSWORD:-changeme_mongo_pw}", "--authenticationDatabase", "admin", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_INITDB_ROOT_USERNAME:-timetable_app}", "-p", "${MONGO_INITDB_ROOT_PASSWORD:?MONGO_INITDB_ROOT_PASSWORD must be set}", "--authenticationDatabase", "admin", "--eval", "db.runCommand({ ping: 1 }).ok"]
       interval: 10s
       timeout: 10s
       retries: 5

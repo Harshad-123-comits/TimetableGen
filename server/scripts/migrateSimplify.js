@@ -16,15 +16,58 @@ const WizardSession = require('../models/WizardSession');
  * - ImpactReport.status === 'PENDING_HOD_APPROVALS' -> 'READY_TO_APPLY'
  * - Deletes WizardSession records with type === 'EXAM'
  */
-async function migrateSimplify() {
-  const userRes = await User.updateMany(
-    { role: 'HOD' },
-    { $set: { role: 'ADMIN' } }
-  );
+async function migrateSimplify({ dryRun = false } = {}) {
+  const hodUsers = await User.find({ role: 'HOD' })
+    .select('email name department')
+    .sort({ email: 1 })
+    .lean();
+  const hodUsersToPromote = hodUsers.map((u) => ({
+    email: u.email,
+    name: u.name,
+    department: u.department || null,
+  }));
 
   const legacyTimetables = await Timetable.find({
     status: { $in: ['APPROVAL_REQUESTED', 'APPROVED', 'REJECTED'] },
   }).lean();
+
+  const timetableChanges = legacyTimetables.map((tt) => ({
+    timetableId: tt._id.toString(),
+    version: tt.version || 1,
+    fromStatus: tt.status,
+    toStatus: 'DRAFT',
+    ...(tt.status === 'REJECTED' && tt.rejectionReason ? { rejectionReason: tt.rejectionReason } : {}),
+  }));
+
+  const pendingImpactReports = await ImpactReport.find({
+    status: 'PENDING_HOD_APPROVALS',
+  })
+    .select('_id status sourceTimetableId')
+    .lean();
+
+  const impactChanges = pendingImpactReports.map((rep) => ({
+    impactReportId: rep._id.toString(),
+    fromStatus: rep.status,
+    toStatus: 'READY_TO_APPLY',
+  }));
+
+  const examWizardCount = await WizardSession.countDocuments({ type: 'EXAM' });
+
+  if (dryRun) {
+    return {
+      dryRun: true,
+      hodUsersToPromote,
+      timetableChanges,
+      impactReportsToUpdate: impactChanges.length,
+      impactChanges,
+      examWizardSessionsToDelete: examWizardCount,
+    };
+  }
+
+  const userRes = await User.updateMany(
+    { role: 'HOD' },
+    { $set: { role: 'ADMIN' } }
+  );
 
   let rejectionAuditLogsPreserved = 0;
   for (const tt of legacyTimetables) {
@@ -78,12 +121,34 @@ async function migrateSimplify() {
 }
 
 async function main() {
+  const dryRun = process.argv.includes('--dry-run');
   dotenv.config({ path: path.resolve(__dirname, '../../.env') });
   const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/timetable';
   await mongoose.connect(uri);
   try {
-    const summary = await migrateSimplify();
-    console.log('migrate:simplify completed:', JSON.stringify(summary));
+    const summary = await migrateSimplify({ dryRun });
+    if (dryRun) {
+      console.log('migrate:simplify --dry-run (no database writes made):');
+      console.log('HOD users that would become ADMIN (review and demote anyone who should be FACULTY):');
+      if (summary.hodUsersToPromote.length === 0) {
+        console.log('  (none)');
+      } else {
+        for (const u of summary.hodUsersToPromote) {
+          console.log(`  - ${u.email} | ${u.name} | department=${u.department || 'N/A'} (HOD -> ADMIN)`);
+        }
+      }
+      console.log('Timetable status changes:');
+      for (const tc of summary.timetableChanges) {
+        console.log(`  - Timetable ${tc.timetableId} v${tc.version}: ${tc.fromStatus} -> ${tc.toStatus}`);
+      }
+      console.log('ImpactReport status changes:');
+      for (const ic of summary.impactChanges) {
+        console.log(`  - ImpactReport ${ic.impactReportId}: ${ic.fromStatus} -> ${ic.toStatus}`);
+      }
+      console.log(`EXAM WizardSessions that would be deleted: ${summary.examWizardSessionsToDelete}`);
+    } else {
+      console.log('migrate:simplify completed:', JSON.stringify(summary));
+    }
   } finally {
     await mongoose.disconnect();
   }

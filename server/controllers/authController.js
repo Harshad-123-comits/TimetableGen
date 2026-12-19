@@ -27,36 +27,19 @@ const issueRefreshToken = async (userId) => {
   return rawToken;
 };
 
-// @desc    Check if initial admin bootstrap is needed (no users exist yet)
-// @route   GET /api/auth/bootstrap-status
-// @access  Public
-exports.getBootstrapStatus = async (_req, res, next) => {
-  try {
-    const count = await User.countDocuments();
-    return res.status(200).json({ needsBootstrap: count === 0 });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-// @desc    Register new user (First user bootstrap becomes ADMIN; afterwards ADMIN-only)
+// @desc    Register new user (ADMIN only)
 // @route   POST /api/auth/register
-// @access  Bootstrap or ADMIN
+// @access  Private (ADMIN)
 exports.registerUser = async (req, res, next) => {
   try {
     const { name, email, password, role, department, facultyId } = req.body;
     const normalizedEmail = email.trim().toLowerCase();
 
-    const userCount = await User.countDocuments();
-    const isBootstrap = userCount === 0;
-
-    if (!isBootstrap) {
-      if (!req.user) {
-        return sendError(res, 401, 'UNAUTHORIZED', 'Authentication required to register users');
-      }
-      if (req.user.role !== 'ADMIN') {
-        return sendError(res, 403, 'FORBIDDEN', 'Only ADMIN can register new users');
-      }
+    if (!req.user) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Authentication required to register users');
+    }
+    if (req.user.role !== 'ADMIN') {
+      return sendError(res, 403, 'FORBIDDEN', 'Only ADMIN can register new users');
     }
 
     const userExists = await User.findOne({ email: normalizedEmail });
@@ -64,12 +47,7 @@ exports.registerUser = async (req, res, next) => {
       return sendError(res, 400, 'USER_EXISTS', 'User already exists');
     }
 
-    // Never trust client-supplied role during bootstrap (always ADMIN) or non-admin calls
-    const assignedRole = isBootstrap
-      ? 'ADMIN'
-      : req.user?.role === 'ADMIN' && ['ADMIN', 'FACULTY'].includes(role)
-        ? role
-        : 'FACULTY';
+    const assignedRole = ['ADMIN', 'FACULTY'].includes(role) ? role : 'FACULTY';
 
     const user = await User.create({
       name,
@@ -130,7 +108,7 @@ exports.loginUser = async (req, res, next) => {
   }
 };
 
-// @desc    Rotate refresh token and issue a new access token
+// @desc    Rotate refresh token and issue a new access token (with reuse detection)
 // @route   POST /api/auth/refresh
 // @access  Public (with valid refresh token)
 exports.refreshAccessToken = async (req, res, next) => {
@@ -138,11 +116,26 @@ exports.refreshAccessToken = async (req, res, next) => {
     const { refreshToken } = req.body;
     const tokenDoc = await RefreshToken.findOne({
       tokenHash: hashToken(refreshToken),
-      revokedAt: null,
-      expiresAt: { $gt: new Date() },
     });
 
     if (!tokenDoc) {
+      return sendError(res, 401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+    }
+
+    if (tokenDoc.revokedAt) {
+      await RefreshToken.updateMany(
+        { userId: tokenDoc.userId, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      );
+      return sendError(
+        res,
+        401,
+        'TOKEN_REUSE_DETECTED',
+        'Refresh token reuse detected. All active sessions have been revoked.'
+      );
+    }
+
+    if (tokenDoc.expiresAt <= new Date()) {
       return sendError(res, 401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
     }
 

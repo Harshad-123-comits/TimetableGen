@@ -3,7 +3,10 @@ const router = express.Router();
 const { getSubjects, createSubject, updateSubject, deleteSubject, getSessions } = require('../controllers/subjectController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
+const { validateObjectId } = require('../middleware/validateObjectId');
 const { subjectCreateSchema, subjectUpdateSchema } = require('../utils/schemas');
+
+router.param('id', validateObjectId('id'));
 
 router.get('/', protect, getSubjects);
 router.post('/', protect, authorize('ADMIN'), validate(subjectCreateSchema), createSubject);

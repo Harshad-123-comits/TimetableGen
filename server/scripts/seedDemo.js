@@ -28,6 +28,10 @@ const SessionGenerationService = require('../services/sessionService');
  *   - FACULTY: faculty@timetablegen.local / Faculty@12345
  */
 async function seedDemoData() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error('Refusing to run seedDemoData when NODE_ENV=production unless ALLOW_DEMO_SEED=true.');
+  }
+
   await Promise.all([
     User.deleteMany({}),
     RefreshToken.deleteMany({}),

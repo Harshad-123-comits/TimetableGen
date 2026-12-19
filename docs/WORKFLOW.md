@@ -48,7 +48,7 @@ flowchart TD
 
 1. **Timetable States**: `DRAFT` / `GENERATED` -> `VALIDATED` (Final Validation) -> `PUBLISHED` -> `ARCHIVED` (plus `EXTERNAL_FIXED` read-only occupancy).
 2. **Optimistic Locking**: Every mutation (`move`, `lock`, `validate`, `publish`, `resolve-unlocked`, `ai-edit-apply`) carries `expectedVersion`; stale updates return `409 TIMETABLE_CHANGED` prompting a reload.
-3. **Database Upgrade Script (`migrate:simplify`)**: Running `npm run migrate:simplify` in `server/` idempotently converts any legacy `HOD` users to `ADMIN`, `APPROVAL_REQUESTED`/`APPROVED`/`REJECTED` timetables to `DRAFT` (preserving rejection reasons in `TimetableAuditLog`), and `PENDING_HOD_APPROVALS` impact reports to `READY_TO_APPLY`.
+3. **Database Upgrade Script (`migrate:simplify`)**: Run `npm run migrate:simplify -- --dry-run` in `server/` first to inspect every `HOD` user (`email`, `name`, `department`) who would be promoted to `ADMIN` and every status change without modifying the database. **Review the list carefully and demote any user who should only have `FACULTY` permissions.** Running `npm run migrate:simplify` then idempotently converts `HOD` -> `ADMIN`, `APPROVAL_REQUESTED`/`APPROVED`/`REJECTED` timetables -> `DRAFT` (preserving rejection reasons in `TimetableAuditLog`), and `PENDING_HOD_APPROVALS` impact reports -> `READY_TO_APPLY`.
 4. **In-Memory vs Persistent State**:
    - `WizardSession`, `Timetable`, `Notification`, `ImpactReport`, and `TimetableAuditLog` persist in MongoDB.
    - Active background solver job handles live in the bounded `solverQueue` process memory (`GET /api/scheduler/jobs/:id`).

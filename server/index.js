@@ -8,7 +8,7 @@ const { validateEnv, getAllowedOrigins } = require('./config/env');
 const logger = require('./utils/logger');
 const requestIdMiddleware = require('./middleware/requestIdMiddleware');
 const { sanitizeMiddleware } = require('./middleware/sanitizeMiddleware');
-const { globalLimiter, authLimiter } = require('./middleware/rateLimitMiddleware');
+const { globalLimiter, authIpLimiter, authLimiter } = require('./middleware/rateLimitMiddleware');
 const { errorHandler, notFoundHandler } = require('./middleware/errorMiddleware');
 const solverQueue = require('./services/solverQueue');
 
@@ -68,8 +68,8 @@ if (process.env.NODE_ENV !== 'test') {
 // Health Check
 app.use('/api/health', require('./routes/health'));
 
-// Auth routes + limiter
-app.use('/api/auth', authLimiter, require('./routes/auth'));
+// Auth routes + dual IP/email limiters
+app.use('/api/auth', authIpLimiter, authLimiter, require('./routes/auth'));
 
 // Protected API Routes
 app.use('/api/dashboard', require('./routes/dashboard'));
@@ -105,9 +105,15 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-// Graceful shutdown
+// Graceful shutdown with 10s force-exit timeout
 const shutdown = async () => {
   logger.info('SIGTERM/SIGINT received, shutting down gracefully');
+  const forceExitTimer = setTimeout(() => {
+    logger.error('Graceful shutdown timed out after 10s, forcing exit');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
   solverQueue.killAllChildren();
   if (server) {
     server.close(async () => {
@@ -124,5 +130,15 @@ const shutdown = async () => {
 
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+
+if (process.env.NODE_ENV !== 'test') {
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled promise rejection');
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception detected');
+    process.exit(1);
+  });
+}
 
 module.exports = app; // For testing

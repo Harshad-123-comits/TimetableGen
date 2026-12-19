@@ -1,7 +1,7 @@
 const resourceCompatibilityService = require('../services/resourceCompatibilityService');
 const { TeachingSession } = require('../models/Subject');
 
-exports.checkFeasibility = async (req, res) => {
+exports.checkFeasibility = async (req, res, next) => {
   try {
     const { sessionId } = req.body;
     
@@ -33,6 +33,6 @@ exports.checkFeasibility = async (req, res) => {
     });
     
   } catch (error) {
-    res.status(500).json({ message: 'Error checking resource feasibility', error: error.message });
+    return next(error);
   }
 };
