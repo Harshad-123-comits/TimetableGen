@@ -2,6 +2,10 @@
 
 All notable bugs fixed and features implemented across the project.
 
+## Hours Planner Phase 1 — Academic Calendar
+- **`server/models/SemesterCalendar.js`, `server/services/calendarService.js`, `server/routes/calendar.js`, `server/utils/schemas.js`**: Added `SemesterCalendar` (academic year, semester, optional department, start/end dates, working weekdays, holidays, vacations, no-teaching ranges, day overrides, `calendarVersion`), IST (`COLLEGE_TIMEZONE`) calendar date math (`teachingDates`, `teachingDaysPerWeekday`, `effectiveWeeks`, `totalAvailableTeachingHours`, `computeCalendarSummary`), and `/api/calendar` CRUD + bulk CSV holiday parsing (`ADMIN` write, `FACULTY` read).
+- **`server/routes/setup.js`, `client/src/services/calendarApi.js`, `client/src/pages/AcademicCalendar.jsx`, `MasterDataHub.jsx`, `App.jsx`**: Integrated `semesterCalendar` setup completeness status (`7` Master Data items) and built the Academic Calendar page with semester form, month view highlighting holidays/vacations/no-teaching/day-override/teaching days, per-weekday counts, effective weeks, available hours summary, and inline validation.
+
 ## Phase 3 — Critical Security & Stability
 - **`server/scripts/migrateSimplify.js`, `docs/WORKFLOW.md`, `README.md`**: Added `--dry-run` flag to `migrate:simplify` to print legacy `HOD` accounts (`email`, `name`, `department`) and pending status changes without modifying the DB, with guidance to review and demote users who should be `FACULTY`.
 - **`server/services/solverRunner.js`**: Added `stdin` error handler (`EPIPE`/`EOF`), output size limits (`MAX_SOLVER_OUTPUT_BYTES` / `SOLVER_OUTPUT_EXCEEDED`), kill timeout derived from `timeLimitSeconds` + `SOLVER_TIMEOUT_MARGIN_MS`, and sanitized client diagnostics without leaking raw stderr or paths.

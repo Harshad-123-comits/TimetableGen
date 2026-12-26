@@ -44,6 +44,7 @@ import UpdateWizard from './pages/UpdateWizard';
 import ImpactReport from './pages/ImpactReport';
 import MyTimetable from './pages/MyTimetable';
 import Notifications from './pages/Notifications';
+import AcademicCalendar from './pages/AcademicCalendar';
 
 const PageWrapper = ({ children }) => {
   return (
@@ -156,6 +157,14 @@ const AnimatedRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={['ADMIN']}>
               <PageWrapper><AcademicHierarchy /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/academic-calendar"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'FACULTY']}>
+              <PageWrapper><AcademicCalendar /></PageWrapper>
             </ProtectedRoute>
           }
         />
@@ -350,6 +359,12 @@ export const AppShell = () => {
                   label="Master Data"
                   active={location.pathname === '/master-data'}
                 />
+                <NavLinkItem
+                  to="/academic-calendar"
+                  icon={Calendar}
+                  label="Academic Calendar"
+                  active={location.pathname === '/academic-calendar'}
+                />
               </>
             )}
 
@@ -421,6 +436,12 @@ export const AppShell = () => {
                   icon={Clock}
                   label="My Availability"
                   active={location.pathname === '/faculty/availability'}
+                />
+                <NavLinkItem
+                  to="/academic-calendar"
+                  icon={Calendar}
+                  label="Academic Calendar"
+                  active={location.pathname === '/academic-calendar'}
                 />
               </>
             )}

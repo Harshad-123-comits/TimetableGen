@@ -74,6 +74,7 @@ app.use('/api/auth', authIpLimiter, authLimiter, require('./routes/auth'));
 // Protected API Routes
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/setup', require('./routes/setup'));
+app.use('/api/calendar', require('./routes/calendar'));
 app.use('/api/config', require('./routes/config'));
 app.use('/api/academic', require('./routes/academic'));
 app.use('/api/faculty', require('./routes/faculty'));

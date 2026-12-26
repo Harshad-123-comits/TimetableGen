@@ -8,6 +8,7 @@ const Equipment = require('../models/Equipment');
 const Resource = require('../models/Resource');
 const { Subject, TeachingSession } = require('../models/Subject');
 const { Faculty, FacultyAvailability, FacultyLeave } = require('../models/Faculty');
+const SemesterCalendar = require('../models/SemesterCalendar');
 
 router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
   try {
@@ -26,6 +27,7 @@ router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
       faculty,
       availabilities,
       leaves,
+      calendars,
     ] = await Promise.all([
       CollegeConfig.findOne({ isActive: true }).lean(),
       AcademicYear.find({ isActive: true }).lean(),
@@ -41,6 +43,7 @@ router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
       Faculty.find({ isActive: true }).lean(),
       FacultyAvailability.find({}).lean(),
       FacultyLeave.find({ status: 'APPROVED' }).lean(),
+      SemesterCalendar.find({ isActive: true }).lean(),
     ]);
 
     const teachingPeriods = (config?.periods || []).filter(
@@ -216,6 +219,21 @@ router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
       })
     );
 
+    // 7. Academic Calendar (required for Hours Planner)
+    const calendarProblems = [];
+    if (calendars.length === 0) {
+      calendarProblems.push('No active semester calendar configured — add one to enable the Semester Hours Planner.');
+    }
+    const calendarStatus = calendars.length > 0 ? 'complete' : 'warnings';
+    calendarProblems.forEach((msg) =>
+      problems.push({
+        itemKey: 'semesterCalendar',
+        severity: 'WARNING',
+        message: msg,
+        link: '/academic-calendar',
+      })
+    );
+
     const items = [
       {
         key: 'collegeConfig',
@@ -291,6 +309,16 @@ router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
         problems: availProblems,
         link: '/faculty/availability',
       },
+      {
+        key: 'semesterCalendar',
+        title: 'Academic Calendar',
+        status: calendarStatus,
+        counts: {
+          calendars: calendars.length,
+        },
+        problems: calendarProblems,
+        link: '/academic-calendar',
+      },
     ];
 
     const scoreSum = items.reduce(
@@ -322,6 +350,7 @@ router.get('/status', protect, authorize('ADMIN'), async (_req, res, next) => {
         faculty: faculty.length,
         facultyWithAvailability,
         facultyLeaves: leaves.length,
+        calendars: calendars.length,
       },
       items,
       problems,

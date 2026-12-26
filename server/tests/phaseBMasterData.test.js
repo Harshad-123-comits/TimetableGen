@@ -94,7 +94,7 @@ describe('Phase B: Master Data Setup Status & Safe Session Regeneration', () => 
       .set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.items).toHaveLength(6);
+    expect(res.body.items).toHaveLength(7);
     expect(res.body.problems.some((p) => p.message.includes('no batches but has practicals'))).toBe(true);
     expect(res.body.problems.some((p) => p.message.includes('no weekly availability'))).toBe(true);
 

@@ -8,6 +8,7 @@ import {
   Wrench,
   Layers,
   Users,
+  Calendar,
   CalendarClock,
   Shield,
   ArrowRight,
@@ -26,6 +27,7 @@ const ICON_BY_KEY = {
   subjects: Layers,
   faculty: Users,
   facultyAvailability: CalendarClock,
+  semesterCalendar: Calendar,
 };
 
 const STATUS_STYLES = {

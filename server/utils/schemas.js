@@ -381,6 +381,58 @@ const moveSessionSchema = {
   }),
 };
 
+// --- Semester Calendar Schemas ---
+const calendarWeekdayEnum = z.enum(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+const calendarHolidaySchema = z.object({
+  date: z.string().min(8),
+  name: z.string().min(1),
+});
+const calendarVacationSchema = z.object({
+  from: z.string().min(8),
+  to: z.string().min(8),
+  name: z.string().min(1),
+});
+const calendarNoTeachingSchema = z.object({
+  from: z.string().min(8),
+  to: z.string().min(8),
+  reason: z.string().min(1),
+});
+const calendarOverrideSchema = z.object({
+  date: z.string().min(8),
+  followsWeekday: calendarWeekdayEnum,
+});
+
+const calendarCreateSchema = {
+  body: z.object({
+    academicYearId: objectIdString,
+    semesterId: objectIdString,
+    departmentId: objectIdString.optional().nullable().or(z.literal('')),
+    name: z.string().optional(),
+    startDate: z.string().min(8),
+    endDate: z.string().min(8),
+    workingWeekdays: z.array(calendarWeekdayEnum).optional(),
+    holidays: z.array(calendarHolidaySchema).optional(),
+    vacations: z.array(calendarVacationSchema).optional(),
+    noTeachingRanges: z.array(calendarNoTeachingSchema).optional(),
+    dayOverrides: z.array(calendarOverrideSchema).optional(),
+  }),
+};
+
+const calendarUpdateSchema = {
+  params: z.object({ id: objectIdString }),
+  body: z.object({
+    departmentId: objectIdString.optional().nullable().or(z.literal('')),
+    name: z.string().optional(),
+    startDate: z.string().min(8).optional(),
+    endDate: z.string().min(8).optional(),
+    workingWeekdays: z.array(calendarWeekdayEnum).optional(),
+    holidays: z.array(calendarHolidaySchema).optional(),
+    vacations: z.array(calendarVacationSchema).optional(),
+    noTeachingRanges: z.array(calendarNoTeachingSchema).optional(),
+    dayOverrides: z.array(calendarOverrideSchema).optional(),
+  }),
+};
+
 // --- Wizard Session Schemas ---
 const wizardSessionSaveSchema = {
   params: z.object({
@@ -431,4 +483,6 @@ module.exports = {
   validateMoveSchema,
   moveSessionSchema,
   wizardSessionSaveSchema,
+  calendarCreateSchema,
+  calendarUpdateSchema,
 };
